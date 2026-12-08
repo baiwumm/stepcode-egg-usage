@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
-    <title>StepCode 额度看板</title>
+    <title>StepCode 活动额度看板</title>
     <link rel="stylesheet" href="/fonts/kevin-sans.css" />
     <link rel="stylesheet" href="/theme.css" />
     <link rel="stylesheet" href="/styles.css" />
@@ -14,13 +14,14 @@
     />
   </head>
   <body>
-    <!-- 手绘墨线：所有卡片的描边都用这两个滤镜做种子化抖动 -->
+    <!-- 手绘墨线：所有卡片的描边都用这个滤镜做种子化抖动 -->
     <svg class="ink-defs" aria-hidden="true" focusable="false" width="0" height="0" style="position: absolute; overflow: hidden">
       <filter id="rough-sm" x="-6%" y="-6%" width="112%" height="112%">
         <feTurbulence type="fractalNoise" baseFrequency="0.014 0.05" numOctaves="3" seed="11" result="noise" />
         <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.3" xChannelSelector="R" yChannelSelector="G" />
       </filter>
     </svg>
+
     <div class="wrap">
       <header class="topbar">
         <div class="brand">
@@ -30,8 +31,8 @@
             </svg>
           </div>
           <div>
-            <div class="brand__title">StepCode 额度</div>
-            <div class="brand__sub">本地只读看板 · 数据不出本机</div>
+            <div class="brand__title">StepCode 活动额度</div>
+            <div class="brand__sub">本地只读 · 只统计活动发放的额度</div>
           </div>
         </div>
         <div class="topbar__spacer"></div>
@@ -57,47 +58,28 @@
 
       <div id="banner"></div>
 
-      <section class="section" aria-label="额度池">
-        <div class="pools" id="pools">
-          <article class="card pool skeleton skeleton--hero"></article>
-          <article class="card pool skeleton skeleton--hero"></article>
-          <article class="card pool skeleton skeleton--hero"></article>
-          <article class="card pool skeleton skeleton--hero"></article>
+      <section class="section" aria-label="活动额度概览">
+        <div class="stats" id="stats">
+          <article class="card stat skeleton skeleton--stat"></article>
+          <article class="card stat skeleton skeleton--stat"></article>
+          <article class="card stat skeleton skeleton--stat"></article>
+          <article class="card stat skeleton skeleton--stat"></article>
         </div>
       </section>
 
-      <section class="section" aria-label="用量窗口">
-        <div class="strip" id="strip"></div>
-      </section>
-
-      <section class="section" aria-label="趋势图">
-        <div class="charts">
-          <article class="card chart">
-            <div class="chart__head">
-              <h2 class="chart__title">每日消耗</h2>
-              <span class="chart__sum" id="daily-sum"></span>
-              <div class="seg" id="range-seg" role="group" aria-label="时间范围">
-                <button type="button" data-range="7" aria-pressed="false">7 天</button>
-                <button type="button" data-range="30" aria-pressed="true">30 天</button>
-                <button type="button" data-range="90" aria-pressed="false">90 天</button>
-              </div>
-            </div>
-            <div class="chart__body" id="chart-daily"></div>
-          </article>
-          <article class="card chart">
-            <div class="chart__head">
-              <h2 class="chart__title">剩余额度走势</h2>
-              <span class="legend" id="remain-legend"></span>
-            </div>
-            <div class="chart__body" id="chart-remain"></div>
-          </article>
+      <section class="section" aria-label="可领活动">
+        <div class="section__head">
+          <h2 class="section__title">可领活动</h2>
+          <span class="section__hint" id="campaigns-hint"></span>
         </div>
+        <article class="card panel" id="campaigns-card">
+          <div class="campaigns" id="campaigns-list"></div>
+        </article>
       </section>
 
       <section class="section" aria-label="活动额度明细">
         <div class="section__head">
           <h2 class="section__title">活动额度明细</h2>
-          <span class="section__hint" id="grants-hint"></span>
         </div>
         <article class="card table-card">
           <div class="table-wrap">
@@ -110,7 +92,7 @@
                   <th scope="col" class="num">剩余</th>
                   <th scope="col">到期</th>
                   <th scope="col">状态</th>
-                  <th scope="col">首次观测</th>
+                  <th scope="col" title="本地快照第一次看到这笔额度的时间；上游没有领取时间字段">首次观测（本地）</th>
                 </tr>
               </thead>
               <tbody id="grants-body"></tbody>
@@ -119,7 +101,39 @@
         </article>
       </section>
 
-      <section class="section split" aria-label="时间线与模型">
+      <section class="section" aria-label="领取批次">
+        <div class="section__head">
+          <h2 class="section__title">领取批次</h2>
+          <span class="section__hint" id="batches-hint">按到期时间归批</span>
+        </div>
+        <article class="card table-card">
+          <div class="table-wrap">
+            <table id="batches-table">
+              <thead>
+                <tr>
+                  <th scope="col">批次到期</th>
+                  <th scope="col" class="num">笔数</th>
+                  <th scope="col" class="num">发放</th>
+                  <th scope="col" class="num">已用</th>
+                  <th scope="col" class="num">剩余</th>
+                  <th scope="col" class="num">过期未用</th>
+                  <th scope="col">状态</th>
+                </tr>
+              </thead>
+              <tbody id="batches-body"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="section split" aria-label="走势与领取时间线">
+        <article class="card panel">
+          <div class="panel__head">
+            <h2 class="panel__title">活动额度剩余走势</h2>
+            <span class="legend" id="remain-legend"></span>
+          </div>
+          <div class="chart__body" id="chart-remain"></div>
+        </article>
         <article class="card panel">
           <div class="panel__head">
             <h2 class="panel__title">领取时间线</h2>
@@ -127,28 +141,10 @@
           </div>
           <div class="timeline" id="timeline"></div>
         </article>
-        <article class="card panel">
-          <div class="panel__head">
-            <h2 class="panel__title">按模型消耗</h2>
-            <span class="panel__hint">近一年</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">模型</th>
-                  <th scope="col" class="num">消耗</th>
-                  <th scope="col" class="num">调用</th>
-                </tr>
-              </thead>
-              <tbody id="models-body"></tbody>
-            </table>
-          </div>
-        </article>
       </section>
 
       <footer class="foot">
-        <span>只读接口：</span>
+        <span>只读白名单：</span>
         <code id="foot-paths">—</code>
         <span class="foot__spacer"></span>
         <span id="foot-meta">—</span>

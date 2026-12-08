@@ -295,3 +295,72 @@ export function parseGrants(raw: unknown): GrantsResponse {
     grants,
   };
 }
+
+export interface CampaignPageTemplate {
+  pageType: number | null;
+  pageTemplateId: string;
+}
+
+/** 活动列表里的一个活动。state / waitReason / ineligibleReason 是上游数字码，语义由上游定义。 */
+export interface CampaignActivity {
+  seriesCode: string;
+  activityType: number | null;
+  state: number | null;
+  waitReason: number | null;
+  ineligibleReason: number | null;
+  verifyUrl?: string;
+  pageTemplates: CampaignPageTemplate[];
+}
+
+export interface CampaignsResponse {
+  upstreamStatus: number | null;
+  desc?: string;
+  hasAvailableActivity: boolean;
+  activities: CampaignActivity[];
+}
+
+function parsePageTemplates(value: unknown): CampaignPageTemplate[] {
+  if (!Array.isArray(value)) return [];
+  const templates: CampaignPageTemplate[] = [];
+  for (const entry of value) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    const pageTemplateId = asString(record.pageTemplateId);
+    if (!pageTemplateId) continue;
+    templates.push({ pageType: asCount(record.pageType) ?? null, pageTemplateId });
+  }
+  return templates;
+}
+
+/**
+ * /api/v1/credit-campaigns：活动列表（不是已发放的 grant）。
+ * 这是唯一能表达「有活动可领 / 为什么没资格 / 领取入口」的只读接口，字段一律原样透传。
+ */
+export function parseCampaigns(raw: unknown): CampaignsResponse {
+  const root = asRecord(raw);
+  if (!root) throw new ShapeError("/api/v1/credit-campaigns 返回结构异常（不是对象）");
+  const list = Array.isArray(root.activities) ? root.activities : [];
+  const activities: CampaignActivity[] = [];
+
+  for (const [index, entry] of list.entries()) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    const verifyUrl = asString(record.verifyUrl);
+    activities.push({
+      seriesCode: asString(record.seriesCode) ?? `unknown-${index}`,
+      activityType: asCount(record.activityType) ?? null,
+      state: asCount(record.state) ?? null,
+      waitReason: asCount(record.waitReason) ?? null,
+      ineligibleReason: asCount(record.ineligibleReason) ?? null,
+      ...(verifyUrl ? { verifyUrl } : {}),
+      pageTemplates: parsePageTemplates(record.pageTemplates),
+    });
+  }
+
+  return {
+    upstreamStatus: asCount(root.status) ?? null,
+    ...(asString(root.desc) ? { desc: asString(root.desc)! } : {}),
+    hasAvailableActivity: root.hasAvailableActivity === true,
+    activities,
+  };
+}

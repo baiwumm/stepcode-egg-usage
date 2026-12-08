@@ -16,6 +16,12 @@ const fixture = (name: string): unknown =>
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
+const byEndpoint = (url: URL): unknown => {
+  if (url.pathname.endsWith("/credit-campaigns/grants")) return fixture("real-grants.json");
+  if (url.pathname.endsWith("/credit-campaigns")) return fixture("real-campaigns.json");
+  return fixture("real-plan-usage.json");
+};
+
 interface Env {
   config: DashboardConfig;
   store: SnapshotStore;
@@ -52,13 +58,17 @@ const isProbe = (url: URL): boolean => url.pathname.includes("__stepcode_usage_d
 test("接口 401 时重读密钥重签一次并重试成功", async () => {
   const env = makeEnv();
   const calls: string[] = [];
+  let probes = 0;
   const fetchImpl: typeof fetch = async (input) => {
     const url = urlOf(input);
     calls.push(url.pathname);
-    if (isProbe(url)) return new Response("{}", { status: 404 });
-    // 第一轮的两个接口都返回 401：模拟 StepCode 重启后密钥已轮换
-    if (calls.length <= 3) return new Response("{}", { status: 401 });
-    return json(url.pathname.endsWith("/grants") ? fixture("real-grants.json") : fixture("real-plan-usage.json"));
+    if (isProbe(url)) {
+      probes += 1;
+      return new Response("{}", { status: 404 });
+    }
+    // 第一轮的三个接口都返回 401：模拟 StepCode 重启后密钥已轮换
+    if (probes === 1) return new Response("{}", { status: 401 });
+    return json(byEndpoint(url));
   };
 
   const service = new StepCodeService(env.config, env.store, { fetchImpl });
@@ -69,8 +79,40 @@ test("接口 401 时重读密钥重签一次并重试成功", async () => {
   assert.equal(state.connection.port, PORT);
   assert.equal(state.connection.reauth, true);
   assert.equal(state.grants.length, 14);
-  // 第一次：探活 + 两个 401；重签后：探活 + 两个 200
-  assert.equal(calls.length, 6);
+  // 第一次：探活 + 三个 401；重签后：探活 + 三个 200
+  assert.equal(calls.length, 8);
+});
+
+test("活动列表与领取批次：状态码原样透传，批次按到期归并", async () => {
+  const env = makeEnv();
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = urlOf(input);
+    if (isProbe(url)) return new Response("{}", { status: 404 });
+    return json(byEndpoint(url));
+  };
+
+  const service = new StepCodeService(env.config, env.store, { fetchImpl });
+  const state = await service.refresh({ fresh: true });
+  env.store.close();
+
+  assert.equal(state.campaigns.hasAvailableActivity, false);
+  assert.equal(state.campaigns.upstreamStatus, 1);
+  assert.equal(state.campaigns.activities.length, 1);
+  assert.equal(state.campaigns.activities[0]?.seriesCode, "2026-1219");
+  assert.equal(state.campaigns.activities[0]?.state, 6);
+  assert.equal(state.campaigns.activities[0]?.verifyUrl, undefined);
+
+  // 14 笔按到期时间归成 4 批，12-06 那批 10 笔
+  assert.equal(state.grantBatches.length, 4);
+  assert.equal(
+    state.grantBatches.reduce((sum, batch) => sum + batch.grantCount, 0),
+    14,
+  );
+  const latest = state.grantBatches.find((batch) => batch.grantCount === 10);
+  assert.ok(latest);
+  assert.equal(latest?.expiredResidual, 177_382_592);
+  // 当前可用为 0，不估算天数
+  assert.equal(state.campaignDaysLeft, undefined);
 });
 
 test("plan/usage 返回 expired 时给出独立状态，活动额度照常展示", async () => {
@@ -79,6 +121,7 @@ test("plan/usage 返回 expired 时给出独立状态，活动额度照常展示
     const url = urlOf(input);
     if (isProbe(url)) return new Response("{}", { status: 404 });
     if (url.pathname.endsWith("/grants")) return json(fixture("real-grants.json"));
+    if (url.pathname.endsWith("/credit-campaigns")) return json(fixture("real-campaigns.json"));
     return json({ status: "expired" });
   };
 
@@ -104,6 +147,7 @@ test("先成功后过期：保留上一次的套餐数据，只降级状态", as
     const url = urlOf(input);
     if (isProbe(url)) return new Response("{}", { status: 404 });
     if (url.pathname.endsWith("/grants")) return json(fixture("real-grants.json"));
+    if (url.pathname.endsWith("/credit-campaigns")) return json(fixture("real-campaigns.json"));
     return json(expired ? { status: "expired" } : fixture("plan-usage.json"));
   };
 

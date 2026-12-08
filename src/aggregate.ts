@@ -13,8 +13,10 @@ export interface PoolView {
   expiresAtMs?: number;
   grantCount?: number;
   usableCount?: number;
-  /** 活动额度：历史累计发放（含已过期），仅用于说明口径 */
+  /** 活动额度：历史累计领取（含已过期） */
   grantedTotal?: number;
+  /** 活动额度：历史累计已用（含已过期的那部分） */
+  grantedUsed?: number;
   /** 活动额度：已过期但没用完的量 */
   expiredResidual?: number;
   /** 说明这池的口径，UI 用小字展示 */
@@ -28,8 +30,10 @@ export interface CampaignTotals {
   used: number;
   /** 未过期 grant 的剩余 */
   residual: number;
-  /** 全部 grant（含已过期）的发放总额 */
+  /** 全部 grant（含已过期）的发放总额，即“一共领取了多少” */
   grantedTotal: number;
+  /** 全部 grant（含已过期）的已用 */
+  grantedUsed: number;
   /** 已过期 grant 里没用完的部分 */
   expiredResidual: number;
   grantCount: number;
@@ -51,6 +55,7 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
       used: total.creditUsed,
       residual: total.creditResidual,
       grantedTotal: total.creditTotal,
+      grantedUsed: total.creditUsed,
       expiredResidual: 0,
       grantCount: 0,
       usableCount: 0,
@@ -61,11 +66,13 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
   let used = 0;
   let residual = 0;
   let grantedTotal = 0;
+  let grantedUsed = 0;
   let expiredResidual = 0;
   let usableCount = 0;
   for (const grant of list) {
     const expired = grant.expireAtMs !== undefined && grant.expireAtMs <= now;
     grantedTotal += grant.creditTotal;
+    grantedUsed += grant.creditUsed;
     if (expired) {
       expiredResidual += grant.creditResidual;
       continue;
@@ -75,7 +82,16 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
     residual += grant.creditResidual;
     if (grant.usableNow) usableCount += 1;
   }
-  return { total, used, residual, grantedTotal, expiredResidual, grantCount: list.length, usableCount };
+  return {
+    total,
+    used,
+    residual,
+    grantedTotal,
+    grantedUsed,
+    expiredResidual,
+    grantCount: list.length,
+    usableCount,
+  };
 }
 
 export interface WindowView {
@@ -167,6 +183,7 @@ export function buildPools(plan: PlanDashboard | undefined, grants: GrantsRespon
       grantCount: campaign.grantCount,
       usableCount: campaign.usableCount,
       grantedTotal: campaign.grantedTotal,
+      grantedUsed: campaign.grantedUsed,
       expiredResidual: campaign.expiredResidual,
       note: valid
         ? "活动发放，按笔数分别到期"
@@ -226,6 +243,50 @@ export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
   return { avg7: average(7), avg30: average(30), todayCredit };
 }
 
+export interface UsageStats {
+  totalCalls: number;
+  totalCredit: number;
+  /** 有用量的天数 */
+  activeDays: number;
+  /** 从今天往回数的连续使用天数（今天没用量就是 0） */
+  streakDays: number;
+  /** 有用量那几天的日均消耗 */
+  avgCreditPerActiveDay: number;
+  firstActiveDate?: string;
+  lastActiveDate?: string;
+}
+
+/** 用量概览：对齐 StepCode 用量面板的四个数字。 */
+export function buildUsageStats(
+  usage: { days: DailyUsage[]; totalCalls: number; totalCredit: number } | undefined,
+  now = Date.now(),
+): UsageStats {
+  const days = usage?.days ?? [];
+  const active = days.filter((day) => day.calls > 0 || day.credit > 0);
+  const activeDates = new Set(active.map((day) => day.date));
+  const totalCalls = usage?.totalCalls ?? active.reduce((sum, day) => sum + day.calls, 0);
+  const totalCredit = usage?.totalCredit ?? active.reduce((sum, day) => sum + day.credit, 0);
+
+  let streakDays = 0;
+  const cursor = new Date(now);
+  cursor.setHours(0, 0, 0, 0);
+  while (activeDates.has(localDateString(cursor.getTime()))) {
+    streakDays += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  const sorted = [...active].sort((left, right) => left.date.localeCompare(right.date));
+  return {
+    totalCalls,
+    totalCredit,
+    activeDays: active.length,
+    streakDays,
+    avgCreditPerActiveDay: active.length > 0 ? totalCredit / active.length : 0,
+    ...(sorted[0] ? { firstActiveDate: sorted[0].date } : {}),
+    ...(sorted[sorted.length - 1] ? { lastActiveDate: sorted[sorted.length - 1]!.date } : {}),
+  };
+}
+
 export function buildModelBreakdown(records: UsageRecord[]): Array<{ modelId: string; credit: number; calls: number }> {
   const byModel = new Map<string, { modelId: string; credit: number; calls: number }>();
   for (const record of records) {
@@ -267,10 +328,90 @@ export function buildGrantRows(
       } satisfies GrantRow;
     })
     .sort((left, right) => {
+      // 过期批次整体沉底；其余按到期时间倒序（没有到期时间的最后），再比剩余量
       if (left.expired !== right.expired) return left.expired ? 1 : -1;
       if (left.usableNow !== right.usableNow) return left.usableNow ? -1 : 1;
+      if (left.expireAtMs === undefined && right.expireAtMs !== undefined) return 1;
+      if (left.expireAtMs !== undefined && right.expireAtMs === undefined) return -1;
+      if (left.expireAtMs !== undefined && right.expireAtMs !== undefined) {
+        const byExpiry = right.expireAtMs - left.expireAtMs;
+        if (byExpiry !== 0) return byExpiry;
+      }
       return right.creditResidual - left.creditResidual;
     });
+}
+
+export interface GrantBatch {
+  /** 批次到期时间；undefined 表示这批没有到期时间 */
+  expireAtMs?: number;
+  expired: boolean;
+  grantCount: number;
+  grantedTotal: number;
+  grantedUsed: number;
+  /** 批次内仍有效部分的剩余 */
+  remaining: number;
+  /** 批次内已过期但没用完的量 */
+  expiredResidual: number;
+  seriesCodes: string[];
+  /** 批次内最早一次被观测到的时刻（观测值，非接口字段） */
+  firstSeenMs?: number;
+}
+
+/**
+ * 领取批次：同一 expireAt 的多笔归为一批。上游没有「领取时间」字段，批次只按到期归并，
+ * 不改变逐笔口径，也不假装能还原单笔领取时刻。
+ */
+export function buildGrantBatches(
+  grants: Grant[],
+  firstSeen: Map<string, { firstSeenMs: number }>,
+  now = Date.now(),
+): GrantBatch[] {
+  const byExpiry = new Map<number, GrantBatch>();
+  for (const grant of grants) {
+    const key = grant.expireAtMs ?? 0;
+    const expired = grant.expireAtMs !== undefined && grant.expireAtMs <= now;
+    const batch =
+      byExpiry.get(key) ??
+      ({
+        ...(grant.expireAtMs !== undefined ? { expireAtMs: grant.expireAtMs } : {}),
+        expired,
+        grantCount: 0,
+        grantedTotal: 0,
+        grantedUsed: 0,
+        remaining: 0,
+        expiredResidual: 0,
+        seriesCodes: [],
+      } satisfies GrantBatch);
+    batch.grantCount += 1;
+    batch.grantedTotal += grant.creditTotal;
+    batch.grantedUsed += grant.creditUsed;
+    if (expired) batch.expiredResidual += grant.creditResidual;
+    else batch.remaining += grant.creditResidual;
+    batch.seriesCodes.push(grant.seriesCode);
+    const seen = firstSeen.get(grant.key);
+    if (seen && (batch.firstSeenMs === undefined || seen.firstSeenMs < batch.firstSeenMs)) {
+      batch.firstSeenMs = seen.firstSeenMs;
+    }
+    byExpiry.set(key, batch);
+  }
+
+  return [...byExpiry.values()].sort((left, right) => {
+    if (left.expired !== right.expired) return left.expired ? 1 : -1;
+    if (left.expireAtMs !== undefined && right.expireAtMs !== undefined) {
+      // 未过期：快到期的在前；已过期：最近过期的在前
+      return left.expired ? right.expireAtMs - left.expireAtMs : left.expireAtMs - right.expireAtMs;
+    }
+    if (left.expireAtMs === undefined) return 1;
+    if (right.expireAtMs === undefined) return -1;
+    return 0;
+  });
+}
+
+/** 按近 7 日均耗估算当前可用量还能用几天；没有可用量或没有消耗时返回 undefined（不估算）。 */
+export function daysOfSupply(remaining: number | undefined, dailyBurn: number): number | undefined {
+  if (remaining === undefined || !Number.isFinite(remaining) || remaining <= 0) return undefined;
+  if (!Number.isFinite(dailyBurn) || dailyBurn <= 0) return undefined;
+  return remaining / dailyBurn;
 }
 
 /** 各池剩余合计：只用于顶部小字，口径必须标注「各池独立」。 */

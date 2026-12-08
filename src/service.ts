@@ -2,20 +2,33 @@ import { StepCodeClient, StepCodeAuthError } from "./client.ts";
 import type { DashboardConfig } from "./config.ts";
 import { createCookie, readSecret, SecretError } from "./stepcode/secret.ts";
 import { resolvePort, type ResolvePortResult } from "./stepcode/ports.ts";
-import { parseGrants, parsePlanUsage, type GrantsResponse, type PlanDashboard } from "./stepcode/shape.ts";
+import {
+  parseCampaigns,
+  parseGrants,
+  parsePlanUsage,
+  type CampaignActivity,
+  type CampaignsResponse,
+  type GrantsResponse,
+  type PlanDashboard,
+} from "./stepcode/shape.ts";
 import {
   buildBurn,
+  buildGrantBatches,
   buildGrantRows,
   buildModelBreakdown,
   buildPools,
+  buildUsageStats,
   buildWindows,
   campaignTotals,
   combinedRemaining,
+  daysOfSupply,
   fillDays,
   type BurnView,
   type DailyPoint,
+  type GrantBatch,
   type GrantRow,
   type PoolView,
+  type UsageStats,
   type WindowView,
 } from "./aggregate.ts";
 import type { ClaimEvent, HistoryPoint, SnapshotStore } from "./store.ts";
@@ -60,12 +73,14 @@ export interface DashboardState {
     usageTotalCalls?: number;
   };
   pools: PoolView[];
+  usageStats: UsageStats;
   combinedRemaining?: number;
   windows: WindowView[];
   burn: BurnView;
   daily: DailyPoint[];
   modelBreakdown: Array<{ modelId: string; credit: number; calls: number }>;
   grants: GrantRow[];
+  grantBatches: GrantBatch[];
   grantsMeta: {
     upstreamStatus: number | null;
     desc?: string;
@@ -76,6 +91,13 @@ export interface DashboardState {
     /** 已过期但没用完 */
     expiredResidual?: number;
   };
+  campaigns: {
+    hasAvailableActivity: boolean;
+    upstreamStatus: number | null;
+    activities: CampaignActivity[];
+  };
+  /** 按近 7 日均耗估算的活动额度可用天数（估算值，不参与额度口径） */
+  campaignDaysLeft?: number;
   claimTimeline: ClaimEvent[];
   remainingHistory: HistoryPoint[];
   meta: {
@@ -99,6 +121,7 @@ interface RefreshAttempt {
   resolved: ResolvePortResult;
   plan?: PromiseSettledResult<unknown>;
   grants?: PromiseSettledResult<unknown>;
+  campaigns?: PromiseSettledResult<unknown>;
 }
 
 export class StepCodeService {
@@ -108,6 +131,7 @@ export class StepCodeService {
   private state: DashboardState;
   private lastPlan?: { status: string; dashboard?: PlanDashboard };
   private lastGrants?: GrantsResponse;
+  private lastCampaigns?: CampaignsResponse;
   private lastGoodAtMs?: number;
   private timer?: NodeJS.Timeout;
   private refreshing = false;
@@ -137,12 +161,15 @@ export class StepCodeService {
       error: null,
       account: { planStatus: "unknown", subscribed: false, resetCards: 0 },
       pools: [],
+      usageStats: buildUsageStats(undefined),
       windows: [],
       burn: { avg7: 0, avg30: 0, todayCredit: 0 },
       daily: [],
       modelBreakdown: [],
       grants: [],
+      grantBatches: [],
       grantsMeta: { upstreamStatus: null },
+      campaigns: { hasAvailableActivity: false, upstreamStatus: null, activities: [] },
       claimTimeline: this.store.claimTimeline(),
       remainingHistory: this.store.remainingHistory(),
       meta: {
@@ -213,15 +240,16 @@ export class StepCodeService {
       cookie,
       ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
     });
-    const [plan, grants] = await Promise.allSettled([
+    const [plan, grants, campaigns] = await Promise.allSettled([
       client.getJson("planUsage", fresh ? { fresh: "1" } : undefined),
       client.getJson("grants"),
+      client.getJson("campaigns"),
     ]);
-    const authFailed = [plan, grants].some(
+    const authFailed = [plan, grants, campaigns].some(
       (result) => result.status === "rejected" && result.reason instanceof StepCodeAuthError,
     );
     if (authFailed) return { kind: "auth", resolved };
-    return { kind: "ok", resolved, plan, grants };
+    return { kind: "ok", resolved, plan, grants, campaigns };
   }
 
   private async doRefresh(fresh: boolean): Promise<DashboardState> {
@@ -282,10 +310,12 @@ export class StepCodeService {
 
     const planSettled = outcome.plan!;
     const grantsSettled = outcome.grants!;
+    const campaignsSettled = outcome.campaigns!;
 
     const failures: string[] = [];
     let plan = this.lastPlan;
     let grants = this.lastGrants;
+    let campaigns = this.lastCampaigns;
     let planStatus = this.lastPlan?.status ?? "unknown";
 
     if (planSettled.status === "fulfilled") {
@@ -311,7 +341,19 @@ export class StepCodeService {
       failures.push(describeFailure(grantsSettled.reason, "grants"));
     }
 
-    const bothFailed = planSettled.status === "rejected" && grantsSettled.status === "rejected";
+    if (campaignsSettled.status === "fulfilled") {
+      try {
+        campaigns = parseCampaigns(campaignsSettled.value);
+      } catch (error) {
+        failures.push((error as Error).message);
+      }
+    } else {
+      failures.push(describeFailure(campaignsSettled.reason, "credit-campaigns"));
+    }
+
+    const allFailed = [planSettled, grantsSettled, campaignsSettled].every(
+      (result) => result.status === "rejected",
+    );
     const connection: DashboardState["connection"] = {
       ...baseConnection,
       state: "connected",
@@ -319,7 +361,7 @@ export class StepCodeService {
       connectedAtMs: resolved.tried.length > 0 ? Date.now() : undefined,
     };
 
-    if (bothFailed) {
+    if (allFailed) {
       const kind = planSettled.reason instanceof StepCodeAuthError ? "unauthorized" : "fetch";
       const message = failures.join("；") || "两个只读接口都请求失败";
       this.state = this.staleState(
@@ -331,11 +373,13 @@ export class StepCodeService {
 
     this.lastPlan = plan;
     this.lastGrants = grants;
+    this.lastCampaigns = campaigns;
     const now = Date.now();
     this.lastGoodAtMs = now;
 
     const dashboard = plan?.dashboard;
     const daily = dashboard ? fillDays(dashboard.usage.days, DAILY_RANGE_DAYS, now) : [];
+    const usageStats = buildUsageStats(dashboard?.usage, now);
     const campaign = campaignTotals(grants, now);
     const pools = buildPools(dashboard, grants, now);
     const firstSeen = this.store.firstSeenMap();
@@ -364,6 +408,8 @@ export class StepCodeService {
 
     const refreshedFirstSeen = this.store.firstSeenMap();
     const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now);
+    const burn = buildBurn(dashboard?.usage.days ?? [], now);
+    const campaignDaysLeft = daysOfSupply(campaign?.residual, burn.avg7);
     const combined = combinedRemaining(pools);
     const degradedPlan =
       planStatus === "expired" || planStatus === "unavailable" || planStatus === "transient";
@@ -392,10 +438,18 @@ export class StepCodeService {
       pools,
       ...(combined !== undefined ? { combinedRemaining: combined } : {}),
       windows: buildWindows(dashboard),
-      burn: buildBurn(dashboard?.usage.days ?? [], now),
+      burn,
       daily,
+      usageStats,
       modelBreakdown: buildModelBreakdown(dashboard?.usage.records ?? []),
       grants: grantRows,
+      grantBatches: buildGrantBatches(observationGrants, refreshedFirstSeen, now),
+      campaigns: {
+        hasAvailableActivity: campaigns?.hasAvailableActivity ?? false,
+        upstreamStatus: campaigns?.upstreamStatus ?? null,
+        activities: campaigns?.activities ?? [],
+      },
+      ...(campaignDaysLeft !== undefined ? { campaignDaysLeft } : {}),
       grantsMeta: {
         upstreamStatus: grants?.upstreamStatus ?? null,
         ...(grants?.desc ? { desc: grants.desc } : {}),

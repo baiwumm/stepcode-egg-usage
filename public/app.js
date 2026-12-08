@@ -1,9 +1,10 @@
-/* 看板前端：只渲染 /api/state 的结果，不接触任何凭证 */
+/* 看板前端：只渲染 /api/state 的结果，不接触任何凭证。
+ * 只做活动额度这一件事；整体用量（调用次数、模型占比、余额、订阅窗口）StepCode 自己已经有了。 */
 (function () {
   const Fmt = window.Fmt;
   const Charts = window.Charts;
   const POLL_MS = 45_000;
-  const state = { data: null, range: Number(localStorage.getItem("scu.range") || 30), busy: false };
+  const state = { data: null, busy: false };
 
   const $ = (id) => document.getElementById(id);
   const svgIcon = (path) =>
@@ -108,148 +109,124 @@
     }
   }
 
-  const POOL_COLORS = {
-    subscription: "var(--accent)",
-    topup: "var(--cyan)",
-    campaign: "var(--amber)",
-    combined: "var(--violet)",
-  };
-
-  function poolCard(pool) {
-    const color = POOL_COLORS[pool.key] || "var(--accent)";
-    const remainingPercent = pool.remainingPercent;
-    const fillClass =
-      remainingPercent === undefined ? "" : remainingPercent < 12 ? "pool__fill--crit" : remainingPercent < 35 ? "pool__fill--low" : "";
-    const badges = {
-      subscription: pool.note ? "套餐" : "",
-      topup: "购买",
-      campaign: pool.grantCount !== undefined ? `${pool.usableCount ?? 0}/${pool.grantCount} 笔可用` : "活动",
-    };
-    const expiredNote = pool.expiredResidual ? ` · 已过期未用 ${Fmt.compact(pool.expiredResidual)}` : "";
-    const footLeft =
-      pool.key === "campaign"
-        ? pool.expiresAtMs
-          ? `最早到期 <strong>${Fmt.relativeDays(pool.expiresAtMs)}</strong>`
-          : "按笔数分别到期"
-        : pool.resetsAtMs
-          ? `重置 <strong>${Fmt.relativeDays(pool.resetsAtMs)}</strong>`
-          : pool.expiresAtMs
-            ? `到期 <strong>${Fmt.relativeDays(pool.expiresAtMs)}</strong>`
-            : "";
-    return `<article class="card pool" style="--pool-color:${color}">
-      <div class="pool__head">
-        <span class="pool__dot"></span>
-        <span class="pool__label">${Fmt.escapeHtml(pool.label)}</span>
-        <span class="pool__badge">${Fmt.escapeHtml(badges[pool.key] || "")}</span>
-      </div>
-      <div class="pool__value">
-        <span class="pool__remaining">${Fmt.compact(pool.remaining)}</span>
-        <span class="pool__unit">剩余</span>
-      </div>
-      <div class="pool__meta">已用 ${Fmt.compact(pool.used)} / 总额 ${Fmt.compact(pool.total)}${
-        remainingPercent === undefined ? "" : ` · ${Fmt.pct(remainingPercent)} 可用`
-      }${expiredNote}</div>
-      <div class="pool__track"><div class="pool__fill ${fillClass}" style="width:${Math.max(0, Math.min(100, remainingPercent ?? 0))}%"></div></div>
-      <div class="pool__foot"><span>${footLeft}</span><span>${Fmt.escapeHtml(pool.note || "")}</span></div>
-    </article>`;
+  function fmtDays(days) {
+    if (!Number.isFinite(days)) return "—";
+    return days >= 10 ? String(Math.round(days)) : days.toFixed(1);
   }
 
-  function renderPools(data) {
-    const container = $("pools");
-    const pools = data.pools || [];
-    const cards = pools.map(poolCard);
-    if (data.combinedRemaining !== undefined) {
-      const low = pools.filter((pool) => pool.key !== "campaign").reduce((sum, pool) => sum + (pool.remaining || 0), 0);
-      cards.push(`<article class="card pool pool--combined" style="--pool-color:var(--violet)">
-        <div class="pool__head">
-          <span class="pool__dot"></span>
-          <span class="pool__label">各池剩余合计</span>
-          <span class="pool__badge">未去重</span>
-        </div>
-        <div class="pool__value"><span class="pool__remaining">${Fmt.compact(data.combinedRemaining)}</span><span class="pool__unit">剩余</span></div>
-        <div class="pool__meta">套餐 + 加油包 + 活动，各池独立口径</div>
-        <div class="pool__track"><div class="pool__fill" style="width:${low > 0 ? Math.min(100, (low / Math.max(1, data.combinedRemaining)) * 100) : 0}%"></div></div>
-        <div class="pool__foot"><span>仅作参考，不与套餐额度去重</span><span></span></div>
-      </article>`);
-    }
-    if (cards.length === 0) {
-      container.innerHTML = `<article class="card pool pool--combined" style="grid-column:1/-1">
-        <div class="empty" style="padding:28px">
-          ${EMPTY_DOODLE}
-          <div class="empty__title">还没有额度数据</div>
-          <div class="empty__sub">StepCode 已连接，但账号当前没有套餐额度、加油包或活动额度记录。</div>
-        </div>
-      </article>`;
+  /** 「当前可用」卡的说明：有效期内的笔数 + 按近 7 日均耗估算还能用几天 */
+  function campaignNote(usable, usableCount, grantCount, daysLeft) {
+    if (grantCount === 0) return "还没有活动额度";
+    const base = `${usableCount}/${grantCount} 笔仍在有效期`;
+    if (usable <= 0) return `${base} · 当前无可用量`;
+    if (daysLeft === undefined) return `${base} · 近 7 日无消耗，暂不估算`;
+    return `${base} · 按近 7 日均耗还能用 ${fmtDays(daysLeft)} 天`;
+  }
+
+  /** 可领活动：上游活动列表（不是已发放的 grant），状态码原样展示 */
+  function renderCampaigns(data) {
+    const info = data.campaigns || {};
+    const list = info.activities || [];
+    const available = info.hasAvailableActivity === true;
+    $("campaigns-hint").textContent = available
+      ? `上游标记有可领活动 · ${list.length} 个活动 · 状态码由上游定义`
+      : list.length > 0
+        ? `当前没有可领活动 · ${list.length} 个活动 · 状态码由上游定义`
+        : "上游没有返回活动";
+
+    const box = $("campaigns-list");
+    if (list.length === 0) {
+      box.innerHTML = `<div class="empty" style="padding:26px">
+        ${EMPTY_DOODLE}
+        <div class="empty__sub">接口没有返回活动列表。有新活动时这里会列出活动系列、上游状态码与领取入口。</div>
+      </div>`;
       return;
     }
-    container.innerHTML = cards.join("");
+
+    box.innerHTML = list
+      .map((activity) => {
+        const chips = [];
+        if (activity.state !== null && activity.state !== undefined) {
+          chips.push(`<span class="chip chip--mute">状态 ${Fmt.escapeHtml(activity.state)}</span>`);
+        }
+        if (activity.waitReason) {
+          chips.push(`<span class="chip chip--warn">等待原因 ${Fmt.escapeHtml(activity.waitReason)}</span>`);
+        }
+        if (activity.ineligibleReason) {
+          chips.push(`<span class="chip chip--bad">未达标原因 ${Fmt.escapeHtml(activity.ineligibleReason)}</span>`);
+        }
+        const url = activity.verifyUrl || "";
+        const link = /^https?:\/\//i.test(url)
+          ? `<a class="campaign-item__link" href="${Fmt.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">领取入口 ↗</a>`
+          : "";
+        const templates = (activity.pageTemplates || []).length
+          ? `<span class="campaign-item__meta">${activity.pageTemplates.length} 个活动页</span>`
+          : "";
+        return `<div class="campaign-item">
+        <div class="campaign-item__main">
+          <span class="campaign-item__code">${Fmt.escapeHtml(activity.seriesCode)}</span>
+          <span class="campaign-item__meta">${chips.join(" ")}</span>
+        </div>
+        <div class="campaign-item__side">${link}${templates}</div>
+      </div>`;
+      })
+      .join("");
   }
 
-  function renderStrip(data) {
-    const items = [];
-    for (const window of data.windows || []) {
-      const tone = window.remainingPercent < 12 ? "var(--red)" : window.remainingPercent < 35 ? "var(--amber)" : "var(--cyan)";
-      items.push(`<article class="card win">
-        <div class="win__head"><span>${Fmt.escapeHtml(window.label)}</span>
-          <span class="win__pct" style="color:${tone}">${Fmt.pct(window.remainingPercent)}</span></div>
-        <div class="win__track"><div class="win__fill" style="width:${window.remainingPercent}%;background-color:${tone}"></div></div>
-        <div class="win__note">${window.resetsAtMs ? `重置于 ${Fmt.dateTime(window.resetsAtMs)}（${Fmt.relativeDays(window.resetsAtMs)}）` : "剩余可用占比"}</div>
-      </article>`);
-    }
-    const account = data.account || {};
-    if (account.resetCards > 0) {
-      items.push(`<article class="card win">
-        <div class="win__head"><span>重置卡</span><span class="win__pct" style="color:var(--violet)">${Fmt.count(account.resetCards)} 张</span></div>
-        <div class="win__note">可用于重置 5 小时窗口</div>
-      </article>`);
-    }
-    if (account.balanceCents !== undefined) {
-      items.push(`<article class="card win">
-        <div class="win__head"><span>账户余额</span><span class="win__pct" style="color:var(--green)">${Fmt.yuan(account.balanceCents)}</span></div>
-        <div class="win__note">本月 ${Fmt.yuan(account.costMonthCents)} · 昨日 ${Fmt.yuan(account.costYesterdayCents)}</div>
-      </article>`);
-    }
-    if (items.length === 0) {
-      items.push(`<article class="card win"><div class="win__note">没有窗口或余额数据</div></article>`);
-    }
-    $("strip").innerHTML = items.join("");
-  }
+  /** 活动额度概览：只统计活动发放的额度（当前可用 / 累计领取 / 已用 / 已过期未用） */
+  function renderCampaign(data) {
+    const pool = (data.pools || []).find((item) => item.key === "campaign");
+    const meta = data.grantsMeta || {};
+    const grantCount = pool?.grantCount ?? data.grants?.length ?? 0;
+    const usableCount = pool?.usableCount ?? 0;
+    const usable = pool?.remaining ?? meta.remaining ?? 0;
+    const granted = pool?.grantedTotal ?? meta.total ?? 0;
+    const used = pool?.grantedUsed ?? 0;
+    const expired = pool?.expiredResidual ?? meta.expiredResidual ?? 0;
+    const usedPercent = granted > 0 ? (used / granted) * 100 : undefined;
 
-  function renderCharts(data) {
-    const daily = data.daily || [];
-    const slice = daily.slice(-state.range);
-    const sum = slice.reduce((total, point) => total + point.credit, 0);
-    $("daily-sum").textContent = `近 ${state.range} 天 ${Fmt.compact(sum)}`;
-    const points = slice.map((point) => ({
-      label: Fmt.monthDay(new Date(`${point.date}T00:00:00`).getTime()),
-      value: point.credit,
-      sub: `${Fmt.count(point.calls)} 次调用${point.empty ? " · 无记录" : ""}`,
-    }));
-    Charts.bar($("chart-daily"), {
-      points,
-      emptyText: "还没有每日用量数据",
-      tipFormat: (value) => Fmt.credits(value),
-    });
+    const items = [
+      {
+        label: "当前可用",
+        value: Fmt.compact(usable),
+        unit: "",
+        note: campaignNote(usable, usableCount, grantCount, data.campaignDaysLeft),
+        tone: usable > 0 ? "ok" : "mute",
+      },
+      {
+        label: "累计领取",
+        value: Fmt.compact(granted),
+        unit: "",
+        note: grantCount > 0 ? `${grantCount} 笔发放` : "—",
+        tone: "mute",
+      },
+      {
+        label: "已用",
+        value: Fmt.compact(used),
+        unit: "",
+        note: usedPercent === undefined ? "—" : `占累计领取 ${Fmt.pct(usedPercent)}`,
+        tone: "mute",
+      },
+      {
+        label: "已过期未用",
+        value: Fmt.compact(expired),
+        unit: "",
+        note: expired > 0 ? "过期后不再可用" : "没有过期浪费",
+        tone: expired > 0 ? "warn" : "mute",
+      },
+    ];
 
-    const history = (data.remainingHistory || []).slice(-200);
-    const campaignPoints = history
-      .filter((point) => point.campaignResidual !== undefined)
-      .map((point) => ({ atMs: point.atMs, value: point.campaignResidual }));
-    const subscriptionPoints = history
-      .filter((point) => point.subscriptionRemaining !== undefined)
-      .map((point) => ({ atMs: point.atMs, value: point.subscriptionRemaining }));
-    const series = [];
-    if (subscriptionPoints.length > 0) series.push({ label: "套餐", color: "var(--accent)", points: subscriptionPoints });
-    if (campaignPoints.length > 0) series.push({ label: "活动", color: "var(--amber)", points: campaignPoints });
-    $("remain-legend").innerHTML = series
-      .map((item) => `<span class="legend"><i style="background:${item.color}"></i>${item.label}</span>`)
-      .join(" ");
-    Charts.area($("chart-remain"), {
-      series,
-      emptyText: "还没有快照，刷新几次后这里会出现走势",
-      xFormat: (at) => Fmt.monthDay(at),
-      yFormat: (value) => Fmt.compact(value),
-    });
+    $("stats").innerHTML = items
+      .map(
+        (item) => `<article class="card stat stat--${item.tone}">
+        <div class="stat__label">${Fmt.escapeHtml(item.label)}</div>
+        <div class="stat__value"><span class="stat__num">${Fmt.escapeHtml(item.value)}</span><span class="stat__unit">${Fmt.escapeHtml(
+          item.unit,
+        )}</span></div>
+        <div class="stat__note">${Fmt.escapeHtml(item.note)}</div>
+      </article>`,
+      )
+      .join("");
   }
 
   function grantStatus(grant) {
@@ -259,15 +236,19 @@
     return `<span class="chip chip--mute">未生效</span>`;
   }
 
+  /** 到期单元格：已过期变灰，3 天内到期标黄，相对天数始终显示 */
+  function expiryCell(grant) {
+    if (!grant.expireAtMs) return "—";
+    const soon = !grant.expired && grant.expireAtMs - Date.now() <= 3 * 86_400_000;
+    const tone = grant.expired ? "exp exp--past" : soon ? "exp exp--soon" : "exp";
+    return `<span class="${tone}">${Fmt.dateOnly(grant.expireAtMs)}</span> <span class="cell-name__sub">${Fmt.relativeDays(
+      grant.expireAtMs,
+    )}</span>`;
+  }
+
   function renderGrants(data) {
     const grants = data.grants || [];
     const body = $("grants-body");
-    $("grants-hint").textContent =
-      grants.length > 0
-        ? `${grants.length} 笔 · 当前可用 ${Fmt.compact(data.grantsMeta?.remaining ?? 0)} / 累计发放 ${Fmt.compact(
-            data.grantsMeta?.total ?? 0,
-          )}`
-        : "";
     if (grants.length === 0) {
       body.innerHTML = `<tr><td colspan="7"><div class="empty" style="padding:34px">
         ${EMPTY_DOODLE}
@@ -281,8 +262,13 @@
         (grant) => `<tr>
         <td>
           <div class="cell-name">
-            <span class="cell-name__title" title="${Fmt.escapeHtml(grant.usageRuleDesc || grant.name)}">${Fmt.escapeHtml(grant.name)}</span>
-            <span class="cell-name__sub">${Fmt.escapeHtml(grant.seriesCode)}</span>
+            <span class="cell-name__title">${Fmt.escapeHtml(grant.name)}</span>
+            ${grant.seriesCode !== grant.name ? `<span class="cell-name__sub">${Fmt.escapeHtml(grant.seriesCode)}</span>` : ""}
+            ${
+              grant.usageRuleDesc
+                ? `<span class="cell-name__rule" title="${Fmt.escapeHtml(grant.usageRuleDesc)}">${Fmt.escapeHtml(grant.usageRuleDesc)}</span>`
+                : ""
+            }
           </div>
         </td>
         <td class="num">${Fmt.credits(grant.creditTotal)}</td>
@@ -290,12 +276,63 @@
         <td class="num"><span class="bar-mini"><i style="width:${Math.max(0, Math.min(100, grant.remainingPercent))}%"></i></span>${Fmt.credits(
           grant.creditResidual,
         )}</td>
-        <td>${grant.expireAtMs ? `${Fmt.dateOnly(grant.expireAtMs)} <span class="cell-name__sub">${Fmt.relativeDays(grant.expireAtMs)}</span>` : "—"}</td>
+        <td>${expiryCell(grant)}</td>
         <td>${grantStatus(grant)}</td>
-        <td class="cell-name__sub">${grant.firstSeenMs ? Fmt.dateTime(grant.firstSeenMs) : "首次观测中"}</td>
+        <td class="cell-name__sub" title="本地快照第一次看到这笔额度的时间，不是接口字段">${grant.firstSeenMs ? Fmt.dateTime(grant.firstSeenMs) : "首次观测中"}</td>
       </tr>`,
       )
       .join("");
+  }
+
+  /** 领取批次：同一到期时间的多笔归一批，用来解释「不是所有额度都同一天过期」 */
+  function renderBatches(data) {
+    const batches = data.grantBatches || [];
+    $("batches-hint").textContent = batches.length
+      ? `${batches.length} 个批次 · 同一到期时间的多笔归为一批`
+      : "按到期时间归批";
+    const body = $("batches-body");
+    if (batches.length === 0) {
+      body.innerHTML = `<tr><td colspan="7"><div class="empty" style="padding:26px">
+        <div class="empty__sub">还没有活动额度。领到之后这里会按到期时间分批，方便看到期节奏。</div>
+      </div></td></tr>`;
+      return;
+    }
+    body.innerHTML = batches
+      .map((batch) => {
+        const status = batch.expired
+          ? `<span class="chip chip--mute">已过期</span>`
+          : batch.remaining > 0
+            ? `<span class="chip chip--ok">可用</span>`
+            : `<span class="chip chip--warn">已用完</span>`;
+        return `<tr>
+        <td>${batch.expireAtMs ? expiryCell({ expireAtMs: batch.expireAtMs, expired: batch.expired }) : "无到期时间"}</td>
+        <td class="num">${Fmt.count(batch.grantCount)}</td>
+        <td class="num">${Fmt.credits(batch.grantedTotal)}</td>
+        <td class="num">${Fmt.credits(batch.grantedUsed)}</td>
+        <td class="num">${Fmt.credits(batch.remaining)}</td>
+        <td class="num">${Fmt.credits(batch.expiredResidual)}</td>
+        <td>${status}</td>
+      </tr>`;
+      })
+      .join("");
+  }
+
+  /** 活动额度剩余走势：只看活动这一条线，套餐/加油包不在这里 */
+  function renderRemain(data) {
+    const history = (data.remainingHistory || []).slice(-200);
+    const points = history
+      .filter((point) => point.campaignResidual !== undefined)
+      .map((point) => ({ atMs: point.atMs, value: point.campaignResidual }));
+    const series = points.length > 0 ? [{ label: "活动额度", color: "var(--amber)", points }] : [];
+    $("remain-legend").innerHTML = series
+      .map((item) => `<span class="legend"><i style="background:${item.color}"></i>${item.label}</span>`)
+      .join(" ");
+    Charts.area($("chart-remain"), {
+      series,
+      emptyText: "还没有快照，刷新几次后这里会出现走势",
+      xFormat: (at) => Fmt.monthDay(at),
+      yFormat: (value) => Fmt.compact(value),
+    });
   }
 
   function renderTimeline(data) {
@@ -323,24 +360,6 @@
       .join("");
   }
 
-  function renderModels(data) {
-    const models = (data.modelBreakdown || []).slice(0, 8);
-    const body = $("models-body");
-    if (models.length === 0) {
-      body.innerHTML = `<tr><td colspan="3"><div class="empty" style="padding:24px"><div class="empty__sub">还没有按模型的用量记录</div></div></td></tr>`;
-      return;
-    }
-    body.innerHTML = models
-      .map(
-        (model) => `<tr>
-        <td><span class="cell-name__sub" style="font-size:12px;color:var(--text)">${Fmt.escapeHtml(model.modelId)}</span></td>
-        <td class="num">${Fmt.credits(model.credit)}</td>
-        <td class="num" style="color:var(--text-mute)">${Fmt.count(model.calls)}</td>
-      </tr>`,
-      )
-      .join("");
-  }
-
   function renderFoot(data) {
     const paths = (data.meta?.readOnlyPaths || []).join(" · ");
     $("foot-paths").textContent = paths || "—";
@@ -357,16 +376,13 @@
     const data = state.data;
     if (!data) return;
     renderConnection(data);
-    renderPools(data);
-    renderStrip(data);
-    renderCharts(data);
+    renderCampaign(data);
+    renderCampaigns(data);
     renderGrants(data);
+    renderBatches(data);
+    renderRemain(data);
     renderTimeline(data);
-    renderModels(data);
     renderFoot(data);
-    for (const button of document.querySelectorAll("#range-seg button")) {
-      button.setAttribute("aria-pressed", String(Number(button.dataset.range) === state.range));
-    }
   }
 
   function init() {
@@ -375,16 +391,6 @@
       setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
     $("refresh").addEventListener("click", () => void load(true));
-    $("range-seg").addEventListener("click", (event) => {
-      const button = event.target.closest("button");
-      if (!button) return;
-      state.range = Number(button.dataset.range);
-      localStorage.setItem("scu.range", String(state.range));
-      if (state.data) renderCharts(state.data);
-      for (const item of document.querySelectorAll("#range-seg button")) {
-        item.setAttribute("aria-pressed", String(Number(item.dataset.range) === state.range));
-      }
-    });
     window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
       if (!localStorage.getItem("scu.theme")) initTheme();
     });

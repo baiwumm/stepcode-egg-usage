@@ -1,0 +1,21 @@
+{
+  "status": 1,
+  "desc": "ok",
+  "hasAvailableActivity": false,
+  "activities": [
+    {
+      "seriesCode": "2026-1219",
+      "activityType": 1,
+      "state": 6,
+      "waitReason": 0,
+      "verifyUrl": "",
+      "ineligibleReason": 0,
+      "pageTemplates": [
+        {
+          "pageType": 1,
+          "pageTemplateId": "cpt_59e14878993fafbb6e07"
+        }
+      ]
+    }
+  ]
+}

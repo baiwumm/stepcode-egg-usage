@@ -1,6 +1,7 @@
 /* 数字与时间格式化：所有展示层格式只在这里定义一次 */
 (function () {
   const creditFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+  const yuanFormat = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const intFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 
   function credits(value) {
@@ -87,7 +88,8 @@
 
   function yuan(cents) {
     if (cents === null || cents === undefined || !Number.isFinite(cents)) return "—";
-    return "¥" + creditFormat.format(cents / 100);
+    // 金额固定两位小数：0 显示为 ¥0.00，与 StepCode 用量面板一致
+    return "¥" + yuanFormat.format(cents / 100);
   }
 
   function escapeHtml(value) {

@@ -2,15 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseGrants, parsePlanUsage, ShapeError } from "../src/stepcode/shape.ts";
+import { parseCampaigns, parseGrants, parsePlanUsage, ShapeError } from "../src/stepcode/shape.ts";
 import {
   buildBurn,
+  buildGrantBatches,
   buildGrantRows,
   buildModelBreakdown,
   buildPools,
+  buildUsageStats,
   buildWindows,
   campaignTotals,
   combinedRemaining,
+  daysOfSupply,
   fillDays,
   localDateString,
 } from "../src/aggregate.ts";
@@ -87,6 +90,7 @@ test("池分开展示：活动池按有效期拆分，未过期才计入可用",
   const expired = buildPools(plan, grants, afterExpiry).find((pool) => pool.key === "campaign");
   assert.equal(expired?.remaining, 0);
   assert.equal(expired?.grantedTotal, 3000000);
+  assert.equal(expired?.grantedUsed, 1500000.5);
   assert.equal(expired?.expiredResidual, 1499999.5);
   assert.equal(expired?.remainingPercent, undefined);
 });
@@ -113,6 +117,44 @@ test("窗口百分比转成剩余口径", () => {
   assert.equal(windows[1]?.label, "每周窗口");
 });
 
+test("用量概览：调用总数、使用天数、连续使用与日均", () => {
+  const plan = parsePlanUsage(read("real-plan-usage.json")).dashboard!;
+  const stats = buildUsageStats(plan.usage, new Date(2026, 11, 8, 12, 0, 0).getTime());
+  assert.equal(stats.totalCalls, 10706);
+  assert.equal(stats.totalCredit, 3126565416);
+  assert.equal(stats.activeDays, 37);
+  assert.equal(stats.firstActiveDate, "2026-09-20");
+  assert.equal(stats.lastActiveDate, "2026-12-04");
+  // 最后一天是 12-04，离今天（12-08）已经断了
+  assert.equal(stats.streakDays, 0);
+  assert.equal(Math.round(stats.avgCreditPerActiveDay), Math.round(3126565416 / 37));
+});
+
+test("连续使用从今天往回数，今天没用量就是 0", () => {
+  const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
+  const streak = buildUsageStats(
+    {
+      days: [
+        { date: "2026-12-05", calls: 1, credit: 1 },
+        { date: "2026-12-06", calls: 1, credit: 1 },
+        { date: "2026-12-07", calls: 2, credit: 2 },
+        { date: "2026-12-08", calls: 3, credit: 3 },
+      ],
+      totalCalls: 7,
+      totalCredit: 7,
+    },
+    now,
+  );
+  assert.equal(streak.streakDays, 4);
+  assert.equal(streak.activeDays, 4);
+
+  const stale = buildUsageStats(
+    { days: [{ date: "2026-12-06", calls: 1, credit: 1 }], totalCalls: 1, totalCredit: 1 },
+    now,
+  );
+  assert.equal(stale.streakDays, 0);
+});
+
 test("补齐缺失日期，空的标记 empty", () => {
   const now = new Date("2026-12-08T12:00:00").getTime();
   const days = [
@@ -133,6 +175,45 @@ test("补齐缺失日期，空的标记 empty", () => {
 test("本地日期字符串不跳天", () => {
   const now = new Date(2026, 11, 8, 23, 30, 0).getTime();
   assert.equal(localDateString(now), "2026-12-08");
+});
+
+test("明细按到期时间倒序，过期沉底", () => {
+  const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
+  const parsed = parseGrants({
+    status: 1,
+    grants: [
+      { seriesCode: "early", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796176800" },
+      { seriesCode: "late", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796572799" },
+      {
+        seriesCode: "usable",
+        name: "",
+        creditTotal: "100",
+        creditUsed: "10",
+        creditResidual: "90",
+        expireAt: "1796800000",
+        usableNow: true,
+      },
+    ],
+  });
+  const rows = buildGrantRows(parsed.grants, new Map(), now);
+  assert.deepEqual(
+    rows.map((row) => row.seriesCode),
+    ["usable", "late", "early"],
+  );
+
+  // 到期时间相同时，剩余多的排前面（部分用过的那笔更值得先看到）
+  const tie = parseGrants({
+    status: 1,
+    grants: [
+      { seriesCode: "a", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796572799" },
+      { seriesCode: "b", name: "", creditTotal: "100", creditUsed: "40", creditResidual: "60", expireAt: "1796572799" },
+    ],
+  });
+  const tieRows = buildGrantRows(tie.grants, new Map(), now);
+  assert.deepEqual(
+    tieRows.map((row) => row.seriesCode),
+    ["b", "a"],
+  );
 });
 
 test("grant 行按可用优先排序，过期排最后", () => {
@@ -173,13 +254,82 @@ test("真实 grants：上游 total 为 0 时以逐笔求和为准，有效与已
   assert.equal(totals?.usableCount, 0);
   assert.equal(totals?.grantCount, 14);
   assert.equal(totals?.grantedTotal, 2_800_500_000);
+  assert.equal(totals?.grantedUsed, 2_623_117_408);
   assert.equal(totals?.expiredResidual, 177_382_592);
 
   const campaign = buildPools(undefined, parsed, now).find((pool) => pool.key === "campaign");
   assert.equal(campaign?.remaining, 0);
   assert.equal(campaign?.grantedTotal, 2_800_500_000);
+  assert.equal(campaign?.grantedUsed, 2_623_117_408);
   assert.equal(campaign?.expiredResidual, 177_382_592);
   assert.equal(campaign?.remainingPercent, undefined);
+});
+
+test("活动列表：可领标记、领取入口与页模板被解析，空字段被忽略", () => {
+  const parsed = parseCampaigns(read("real-campaigns.json"));
+  assert.equal(parsed.upstreamStatus, 1);
+  assert.equal(parsed.hasAvailableActivity, false);
+  assert.equal(parsed.activities.length, 1);
+  assert.equal(parsed.activities[0]?.seriesCode, "2026-1219");
+  assert.equal(parsed.activities[0]?.state, 6);
+  assert.equal(parsed.activities[0]?.verifyUrl, undefined);
+  assert.equal(parsed.activities[0]?.pageTemplates[0]?.pageTemplateId, "cpt_59e14878993fafbb6e07");
+
+  const available = parseCampaigns({
+    status: 1,
+    hasAvailableActivity: true,
+    activities: [
+      {
+        seriesCode: "2026-1220",
+        activityType: 2,
+        state: 1,
+        waitReason: 3,
+        ineligibleReason: 4,
+        verifyUrl: "https://example.com/claim",
+        pageTemplates: [{ pageType: 1, pageTemplateId: "cpt_1" }, { pageType: null }],
+      },
+    ],
+  });
+  assert.equal(available.hasAvailableActivity, true);
+  assert.equal(available.activities[0]?.waitReason, 3);
+  assert.equal(available.activities[0]?.ineligibleReason, 4);
+  assert.equal(available.activities[0]?.verifyUrl, "https://example.com/claim");
+  assert.deepEqual(available.activities[0]?.pageTemplates, [{ pageType: 1, pageTemplateId: "cpt_1" }]);
+  assert.throws(() => parseCampaigns(null), ShapeError);
+});
+
+test("领取批次：同一到期时间的多笔归批，未过期批次排前面", () => {
+  const parsed = parseGrants(read("real-grants.json"));
+  const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
+  const batches = buildGrantBatches(parsed.grants, new Map(), now);
+  assert.equal(batches.length, 4);
+  assert.equal(
+    batches.reduce((sum, batch) => sum + batch.grantCount, 0),
+    14,
+  );
+  // 全部过期时按到期时间从近到远，12-06 那批 10 笔
+  assert.equal(batches[0]?.grantCount, 10);
+  assert.equal(batches[0]?.expired, true);
+  assert.equal(batches[0]?.grantedTotal, 2_200_000_000);
+  assert.equal(batches[0]?.expiredResidual, 177_382_592);
+  assert.equal(batches[0]?.remaining, 0);
+
+  // 12-02 凌晨：仍有未过期批次，排在过期批次之前
+  const live = buildGrantBatches(parsed.grants, new Map(), new Date(2026, 11, 2, 0, 0, 0).getTime());
+  assert.equal(live.length, 4);
+  assert.equal(
+    live.every((batch) => batch.expired === false),
+    true,
+  );
+  assert.equal(live[0]?.expireAtMs, new Date(2026, 11, 2, 10, 0, 0).getTime());
+  assert.equal(live[0]?.grantCount, 2);
+});
+
+test("可用天数：按近 7 日均耗估算，无可用量或无消耗时不估算", () => {
+  assert.equal(daysOfSupply(100, 20), 5);
+  assert.equal(daysOfSupply(0, 20), undefined);
+  assert.equal(daysOfSupply(100, 0), undefined);
+  assert.equal(daysOfSupply(undefined, 20), undefined);
 });
 
 test("按模型汇总消耗并按降序排列", () => {
