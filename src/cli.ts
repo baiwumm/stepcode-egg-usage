@@ -18,7 +18,7 @@ interface Args {
   secret?: string;
 }
 
-const HELP = `stepcode-usage —— StepCode 本地额度看板（只读）
+const HELP = `stepcode-egg-usage —— StepCode 活动额度看板（只读）
 
 用法：
   node src/cli.ts                 启动看板并在浏览器打开（默认命令）
