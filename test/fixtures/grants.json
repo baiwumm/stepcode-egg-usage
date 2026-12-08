@@ -1,0 +1,45 @@
+{
+  "status": 1,
+  "desc": "ok",
+  "serverTime": 1765180800,
+  "total": {
+    "creditTotal": "3000000",
+    "creditUsed": "1500000.5",
+    "creditResidual": "1499999.5"
+  },
+  "grants": [
+    {
+      "seriesCode": "campaign-2026-11",
+      "name": "11 月邀请活动",
+      "status": 1,
+      "creditTotal": "1000000",
+      "creditUsed": "400000",
+      "creditResidual": "600000",
+      "expireAt": 1767225600,
+      "usableNow": true,
+      "usageRuleDesc": "仅可用于 Step Plan 模型"
+    },
+    {
+      "seriesCode": "campaign-2026-11",
+      "name": "11 月邀请活动（第二期）",
+      "status": 1,
+      "creditTotal": "1500000",
+      "creditUsed": "800000.5",
+      "creditResidual": "699999.5",
+      "expireAt": 1769817600,
+      "usableNow": true,
+      "nextUsableAt": 1766000000,
+      "usageRuleDesc": "同一活动多期发放"
+    },
+    {
+      "seriesCode": "campaign-2025-old",
+      "name": "去年活动",
+      "status": 2,
+      "creditTotal": 500000,
+      "creditUsed": 300000,
+      "creditResidual": 200000,
+      "expireAt": 1700000000,
+      "usableNow": false
+    }
+  ]
+}

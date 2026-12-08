@@ -1,0 +1,757 @@
+{
+  "status": "ready",
+  "dashboard": {
+    "subscribed": false,
+    "windows": [],
+    "balance": {
+      "balanceCents": 89,
+      "costMonthCents": 0,
+      "costYesterdayCents": 0
+    },
+    "resetCards": 0,
+    "usage": {
+      "records": [
+        {
+          "date": "2026-12-04",
+          "modelId": "step-5",
+          "modelType": 1,
+          "calls": 234,
+          "credit": 146292472,
+          "inputTokens": 89598400,
+          "outputTokens": 121839,
+          "cacheTokens": 87951640,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-12-03",
+          "modelId": "step-5",
+          "modelType": 1,
+          "calls": 444,
+          "credit": 300105354,
+          "inputTokens": 194905436,
+          "outputTokens": 348143,
+          "cacheTokens": 193768448,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-12-02",
+          "modelId": "dr-search-api",
+          "modelType": 11,
+          "calls": 5,
+          "credit": 200000,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheTokens": 0,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-12-02",
+          "modelId": "step-5",
+          "modelType": 1,
+          "calls": 445,
+          "credit": 360639225,
+          "inputTokens": 220173956,
+          "outputTokens": 306933,
+          "cacheTokens": 216817305,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-12-01",
+          "modelId": "dr-search-api",
+          "modelType": 11,
+          "calls": 3,
+          "credit": 120000,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheTokens": 0,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-12-01",
+          "modelId": "step-5",
+          "modelType": 1,
+          "calls": 659,
+          "credit": 163151897,
+          "inputTokens": 93924909,
+          "outputTokens": 246497,
+          "cacheTokens": 88685220,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-12-01",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 70,
+          "credit": 4632559,
+          "inputTokens": 2729568,
+          "outputTokens": 30425,
+          "cacheTokens": 2438428,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-30",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 531,
+          "credit": 86974308,
+          "inputTokens": 55129266,
+          "outputTokens": 250322,
+          "cacheTokens": 52023336,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-25",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 258,
+          "credit": 70907235,
+          "inputTokens": 72262118,
+          "outputTokens": 164154,
+          "cacheTokens": 71220736,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-24",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 185,
+          "credit": 91969309,
+          "inputTokens": 40201648,
+          "outputTokens": 200522,
+          "cacheTokens": 35241640,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-23",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 818,
+          "credit": 194983786,
+          "inputTokens": 191877324,
+          "outputTokens": 502361,
+          "cacheTokens": 188799088,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-21",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 69,
+          "credit": 1840491,
+          "inputTokens": 1792964,
+          "outputTokens": 19213,
+          "cacheTokens": 1668352,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-20",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 89,
+          "credit": 6352554,
+          "inputTokens": 3252396,
+          "outputTokens": 54426,
+          "cacheTokens": 3109632,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-19",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 16,
+          "credit": 11791130,
+          "inputTokens": 2375432,
+          "outputTokens": 8315,
+          "cacheTokens": 1638912,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-18",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 854,
+          "credit": 646316665,
+          "inputTokens": 325340466,
+          "outputTokens": 566566,
+          "cacheTokens": 288995840,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-17",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 817,
+          "credit": 108982872,
+          "inputTokens": 105867828,
+          "outputTokens": 1262269,
+          "cacheTokens": 102361088,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-16",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 109,
+          "credit": 9661936,
+          "inputTokens": 6620226,
+          "outputTokens": 69321,
+          "cacheTokens": 6450688,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-13",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 15,
+          "credit": 425238,
+          "inputTokens": 305645,
+          "outputTokens": 4513,
+          "cacheTokens": 271360,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-11",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 190,
+          "credit": 71247352,
+          "inputTokens": 78765483,
+          "outputTokens": 66048,
+          "cacheTokens": 77752745,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-10",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 89,
+          "credit": 15856573,
+          "inputTokens": 13189485,
+          "outputTokens": 81199,
+          "cacheTokens": 12551434,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-11-09",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 164,
+          "credit": 55792314,
+          "inputTokens": 60343631,
+          "outputTokens": 123119,
+          "cacheTokens": 59694996,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-30",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 45,
+          "credit": 3340810,
+          "inputTokens": 1969250,
+          "outputTokens": 22212,
+          "cacheTokens": 1888512,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-29",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 45,
+          "credit": 138814,
+          "inputTokens": 63714,
+          "outputTokens": 10142,
+          "cacheTokens": 27200,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-29",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 103,
+          "credit": 2668916,
+          "inputTokens": 372348,
+          "outputTokens": 11646,
+          "cacheTokens": 226304,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-27",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 39,
+          "credit": 16332299,
+          "inputTokens": 6937002,
+          "outputTokens": 28918,
+          "cacheTokens": 6146048,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-26",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 6,
+          "credit": 280375,
+          "inputTokens": 510464,
+          "outputTokens": 5737,
+          "cacheTokens": 421504,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-26",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 403,
+          "credit": 170913188,
+          "inputTokens": 102234131,
+          "outputTokens": 253640,
+          "cacheTokens": 95428352,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-25",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 49,
+          "credit": 3623200,
+          "inputTokens": 3640189,
+          "outputTokens": 55447,
+          "cacheTokens": 3453696,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-23",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 222,
+          "credit": 39979020,
+          "inputTokens": 12091838,
+          "outputTokens": 224929,
+          "cacheTokens": 10304768,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-22",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 238,
+          "credit": 27203072,
+          "inputTokens": 18941050,
+          "outputTokens": 148543,
+          "cacheTokens": 18319616,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-21",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 182,
+          "credit": 25106248,
+          "inputTokens": 11963742,
+          "outputTokens": 132977,
+          "cacheTokens": 10562560,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-20",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 117,
+          "credit": 33931384,
+          "inputTokens": 31351477,
+          "outputTokens": 63822,
+          "cacheTokens": 30597376,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-19",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 2,
+          "credit": 15327,
+          "inputTokens": 6743,
+          "outputTokens": 828,
+          "cacheTokens": 448,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-19",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 84,
+          "credit": 15261092,
+          "inputTokens": 3550596,
+          "outputTokens": 65604,
+          "cacheTokens": 2787328,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-16",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 75,
+          "credit": 1683530,
+          "inputTokens": 3732128,
+          "outputTokens": 33271,
+          "cacheTokens": 3355904,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-16",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 544,
+          "credit": 114640985,
+          "inputTokens": 74084693,
+          "outputTokens": 641492,
+          "cacheTokens": 70228992,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-15",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 33,
+          "credit": 484978,
+          "inputTokens": 1078857,
+          "outputTokens": 14932,
+          "cacheTokens": 1011520,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-15",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 475,
+          "credit": 116080290,
+          "inputTokens": 100423405,
+          "outputTokens": 358419,
+          "cacheTokens": 96662272,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-14",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 83,
+          "credit": 1562958,
+          "inputTokens": 3256699,
+          "outputTokens": 28384,
+          "cacheTokens": 2836608,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-14",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 712,
+          "credit": 70250870,
+          "inputTokens": 73305854,
+          "outputTokens": 791154,
+          "cacheTokens": 68979456,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-13",
+          "modelId": "step-3.5-flash",
+          "modelType": 1,
+          "calls": 6,
+          "credit": 59123,
+          "inputTokens": 155535,
+          "outputTokens": 2556,
+          "cacheTokens": 98432,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-13",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 178,
+          "credit": 5342777,
+          "inputTokens": 13451589,
+          "outputTokens": 130164,
+          "cacheTokens": 12843776,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-13",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 212,
+          "credit": 11730207,
+          "inputTokens": 10510837,
+          "outputTokens": 112141,
+          "cacheTokens": 9637376,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-12",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 276,
+          "credit": 35679318,
+          "inputTokens": 35950453,
+          "outputTokens": 265030,
+          "cacheTokens": 33274368,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-10",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 1,
+          "credit": 42,
+          "inputTokens": 25,
+          "outputTokens": 1,
+          "cacheTokens": 0,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-10-10",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 147,
+          "credit": 10216282,
+          "inputTokens": 17754554,
+          "outputTokens": 95347,
+          "cacheTokens": 17439488,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-09-22",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 166,
+          "credit": 35043201,
+          "inputTokens": 74806445,
+          "outputTokens": 116296,
+          "cacheTokens": 73823744,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-09-21",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 195,
+          "credit": 36380424,
+          "inputTokens": 45743550,
+          "outputTokens": 107743,
+          "cacheTokens": 43004416,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-09-20",
+          "modelId": "step-3.7-flash",
+          "modelType": 1,
+          "calls": 1,
+          "credit": 22180,
+          "inputTokens": 16943,
+          "outputTokens": 68,
+          "cacheTokens": 1152,
+          "imageCount": 0
+        },
+        {
+          "date": "2026-09-20",
+          "modelId": "step-5-preview",
+          "modelType": 1,
+          "calls": 3,
+          "credit": 351236,
+          "inputTokens": 63799,
+          "outputTokens": 3659,
+          "cacheTokens": 25344,
+          "imageCount": 0
+        }
+      ],
+      "days": [
+        {
+          "date": "2026-09-20",
+          "calls": 4,
+          "credit": 373416
+        },
+        {
+          "date": "2026-09-21",
+          "calls": 195,
+          "credit": 36380424
+        },
+        {
+          "date": "2026-09-22",
+          "calls": 166,
+          "credit": 35043201
+        },
+        {
+          "date": "2026-10-10",
+          "calls": 148,
+          "credit": 10216324
+        },
+        {
+          "date": "2026-10-12",
+          "calls": 276,
+          "credit": 35679318
+        },
+        {
+          "date": "2026-10-13",
+          "calls": 396,
+          "credit": 17132107
+        },
+        {
+          "date": "2026-10-14",
+          "calls": 795,
+          "credit": 71813828
+        },
+        {
+          "date": "2026-10-15",
+          "calls": 508,
+          "credit": 116565268
+        },
+        {
+          "date": "2026-10-16",
+          "calls": 619,
+          "credit": 116324515
+        },
+        {
+          "date": "2026-10-19",
+          "calls": 86,
+          "credit": 15276419
+        },
+        {
+          "date": "2026-10-20",
+          "calls": 117,
+          "credit": 33931384
+        },
+        {
+          "date": "2026-10-21",
+          "calls": 182,
+          "credit": 25106248
+        },
+        {
+          "date": "2026-10-22",
+          "calls": 238,
+          "credit": 27203072
+        },
+        {
+          "date": "2026-10-23",
+          "calls": 222,
+          "credit": 39979020
+        },
+        {
+          "date": "2026-10-25",
+          "calls": 49,
+          "credit": 3623200
+        },
+        {
+          "date": "2026-10-26",
+          "calls": 409,
+          "credit": 171193563
+        },
+        {
+          "date": "2026-10-27",
+          "calls": 39,
+          "credit": 16332299
+        },
+        {
+          "date": "2026-10-29",
+          "calls": 148,
+          "credit": 2807730
+        },
+        {
+          "date": "2026-10-30",
+          "calls": 45,
+          "credit": 3340810
+        },
+        {
+          "date": "2026-11-09",
+          "calls": 164,
+          "credit": 55792314
+        },
+        {
+          "date": "2026-11-10",
+          "calls": 89,
+          "credit": 15856573
+        },
+        {
+          "date": "2026-11-11",
+          "calls": 190,
+          "credit": 71247352
+        },
+        {
+          "date": "2026-11-13",
+          "calls": 15,
+          "credit": 425238
+        },
+        {
+          "date": "2026-11-16",
+          "calls": 109,
+          "credit": 9661936
+        },
+        {
+          "date": "2026-11-17",
+          "calls": 817,
+          "credit": 108982872
+        },
+        {
+          "date": "2026-11-18",
+          "calls": 854,
+          "credit": 646316665
+        },
+        {
+          "date": "2026-11-19",
+          "calls": 16,
+          "credit": 11791130
+        },
+        {
+          "date": "2026-11-20",
+          "calls": 89,
+          "credit": 6352554
+        },
+        {
+          "date": "2026-11-21",
+          "calls": 69,
+          "credit": 1840491
+        },
+        {
+          "date": "2026-11-23",
+          "calls": 818,
+          "credit": 194983786
+        },
+        {
+          "date": "2026-11-24",
+          "calls": 185,
+          "credit": 91969309
+        },
+        {
+          "date": "2026-11-25",
+          "calls": 258,
+          "credit": 70907235
+        },
+        {
+          "date": "2026-11-30",
+          "calls": 531,
+          "credit": 86974308
+        },
+        {
+          "date": "2026-12-01",
+          "calls": 732,
+          "credit": 167904456
+        },
+        {
+          "date": "2026-12-02",
+          "calls": 450,
+          "credit": 360839225
+        },
+        {
+          "date": "2026-12-03",
+          "calls": 444,
+          "credit": 300105354
+        },
+        {
+          "date": "2026-12-04",
+          "calls": 234,
+          "credit": 146292472
+        }
+      ],
+      "totalCalls": 10706,
+      "totalCredit": 3126565416
+    },
+    "fetchedAtMs": 1796719487007
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "status": "ready",
+  "dashboard": {
+    "subscribed": true,
+    "plan": {
+      "name": "Step Plan Pro",
+      "activatedAtMs": 1764547200000,
+      "expiresAtMs": 1767225600000,
+      "autoRenew": true
+    },
+    "creditBuckets": [
+      {
+        "type": "subscription",
+        "total": 2000000,
+        "remaining": 1234567,
+        "usedPercent": 38.27,
+        "resetsAtMs": 1765000000000
+      },
+      {
+        "type": "topup",
+        "total": 500000,
+        "remaining": 420000,
+        "usedPercent": 16,
+        "expiresAtMs": 1770000000000
+      }
+    ],
+    "credit": {
+      "total": 2000000,
+      "remaining": 1234567,
+      "usedPercent": 38.27,
+      "resetsAtMs": 1765000000000
+    },
+    "topupCredit": {
+      "total": 500000,
+      "remaining": 420000,
+      "usedPercent": 16,
+      "expiresAtMs": 1770000000000
+    },
+    "windows": [
+      { "id": "five_hour", "usedPercent": 42.5, "resetsAtMs": 1764950000000 },
+      { "id": "weekly", "usedPercent": 61.2, "resetsAtMs": 1765100000000 }
+    ],
+    "balance": { "balanceCents": 128050, "costMonthCents": 42150, "costYesterdayCents": 3120 },
+    "resetCards": 2,
+    "usage": {
+      "records": [
+        { "date": "2026-12-07", "modelId": "step-5", "modelType": 1, "calls": 120, "credit": 32100 },
+        { "date": "2026-12-07", "modelId": "step-4-turbo", "modelType": 1, "calls": 40, "credit": 8600 },
+        { "date": "2026-12-08", "modelId": "step-5", "modelType": 1, "calls": 88, "credit": 24500 }
+      ],
+      "days": [
+        { "date": "2026-12-03", "calls": 61, "credit": 12400 },
+        { "date": "2026-12-04", "calls": 150, "credit": 38200 },
+        { "date": "2026-12-05", "calls": 12, "credit": 2100 },
+        { "date": "2026-12-06", "calls": 0, "credit": 0 },
+        { "date": "2026-12-07", "calls": 160, "credit": 40700 },
+        { "date": "2026-12-08", "calls": 88, "credit": 24500 }
+      ],
+      "totalCalls": 471,
+      "totalCredit": 117900
+    },
+    "fetchedAtMs": 1765180800000
+  }
+}

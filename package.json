@@ -1,0 +1,19 @@
+{
+  "name": "stepcode-usage-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "StepCode 本地额度看板：读本地 web 服务日志与认证密钥，只读调用本机接口，展示额度池、每日消耗与活动额度明细。",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "stepcode-usage": "./src/cli.ts"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "once": "node src/cli.ts once",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check": "node --test \"test/**/*.test.ts\" && node src/cli.ts once --dry-run"
+  }
+}

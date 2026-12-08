@@ -1,0 +1,99 @@
+# StepCode 额度看板
+
+本机只读的 StepCode 额度与用量看板：读 StepCode 桌面端的日志定位本地 web 服务端口，用 `web-auth-secret`
+现签一枚 HMAC Cookie，只调用白名单里的只读 GET 接口，把额度分池、按天消耗、活动额度明细与领取时间线展示出来，
+并把每次观测落到本地 SQLite 快照。
+
+不改 StepCode 安装目录、不碰 Cookie 数据库、不复制登录刷新协议。
+
+## 运行要求
+
+- **Node.js ≥ 22.18**（需要 `.ts` 类型剥离与 `node:sqlite`）
+- 没有任何第三方依赖，没有构建步骤
+- 目标平台：Windows（已在 Windows 11 + StepCode 1.0.3 上验证）；macOS 路径按 Electron 约定推断，未实测
+
+## 快速开始
+
+```bash
+node src/cli.ts                # 起看板并自动打开浏览器（默认 http://127.0.0.1:4780）
+node src/cli.ts once           # 取一次数据打印到终端，不起服务
+node src/cli.ts once --json    # 输出完整状态 JSON
+node src/cli.ts once --dry-run # 只做配置与端口检查，不请求额度接口
+```
+
+`npm start` / `npm run once` 等价；`npm test` 跑 `node --test`，`npm run check` 跑测试 + 干跑。
+
+常用参数：`--port <n>`（看板自身端口，被占用自动 +1）、`--no-open`、`--log <path>`、`--secret <path>`。
+
+## 数据来源
+
+| 用途 | 路径 |
+| --- | --- |
+| 本地服务日志（取端口） | `%APPDATA%\StepCode\logs\web-server.log` |
+| 认证密钥 | `%USERPROFILE%\.stepcode\web-auth-secret` |
+| 看板配置 / 快照库 | `%APPDATA%\StepCodeUsageDashboard\config.json`、`data.db` |
+
+看板只会请求这些只读端点（`src/client.ts` 里写死，只允许 GET、禁止重定向、20s 超时、8MB 上限）：
+
+```
+/api/v1/account/plan/usage
+/api/v1/account/plan
+/api/v1/account/balance
+/api/v1/credit-campaigns/grants
+/api/v1/credit-campaigns
+```
+
+端口不能只取日志里最后一条 `starting`：应用每次重启都会新增一条，旧实例可能已退出。实际做法是把候选端口
+逆序去重后逐个探活（鉴权发生在路由分发之前，所以未授权永远是 401、未知路径 404），第一个认证通过的才是当前实例。
+
+## 安全声明（重要）
+
+**`web-auth-secret` 是全权凭证，不是只读凭证。** 拿到它就能对本机服务发任何已认证请求，包括起 agent、
+开终端、改配置的写接口。因此：
+
+- 「只读」只由**代码白名单**保证：`src/client.ts` 写死上面 5 条 GET 路径，任何调用方都拿不到「随便发一个请求」的能力；
+- secret 只在 `src/stepcode/secret.ts` 出现一次，不进日志、不进 `/api/state`、不进错误信息；
+- Cookie 每次现签、只存内存、不落盘；401 时丢弃并重签一次；
+- 本地服务只监听 `127.0.0.1`，`/api/refresh` 只接受本机页面或无 Origin 的请求；
+- 配置文件只存路径/端口/刷新间隔/主题，永不存密钥；
+- 快照库只存额度数字与活动名，不含任何凭证。
+
+在受管或公司环境里，读取该密钥可能违反策略；若被禁止，应改用官方只读凭据，**不要绕过策略**。
+
+## 额度口径
+
+- 三个池分开算、分开展示：套餐额度（`dashboard.credit`）、加油包（`dashboard.topupCredit`）、活动额度（逐笔 grant）。
+- 顶部的「各池剩余合计」只是参考值，标注「各池独立、未与套餐去重」，不是主数字。
+- **活动额度按有效期拆分**：只有未过期的 grant 计入"当前可用"；已过期但没用完的部分单独标注。
+  上游 `grants.total` 只统计当前有效额度——实测 14 笔发放全部过期后它返回 `"0"`，所以主数字以逐笔求和为准。
+- 每日消耗来自 `dashboard.usage.days`，日期是**服务端本地时区**的 `YYYY-MM-DD`，按字符串排序，不再转 UTC。
+- 活动额度的"领取时间"来自本地快照的首次观测时间（`grant_obs.first_seen_ms`），是观测值而非接口字段，界面上有标注。
+- 自动刷新不带 `fresh`（吃服务端 60s 缓存，默认 180s 一次）；手动刷新和窗口聚焦才带 `fresh=1`。
+
+## 界面
+
+手绘纸面风格：纸色底 + 墨线卡片 + 硬偏移投影，墨线由种子化 `feDisplacementMap` 抖动生成（只抖描边，不抖文字）。
+Latin/数字用自托管的 [Kevin Sans](https://github.com/kevintngo/looseleaf)（MIT），中文用系统楷体；表格数字仍用等宽字体。
+浅色纸为默认，深色是「黑板」主题，右上角切换后记住选择。
+
+## 目录
+
+```text
+src/
+  cli.ts            入口（serve / once）
+  server.ts         127.0.0.1 本地 HTTP：静态资源 + /api/state、/api/refresh、/api/config
+  service.ts        刷新编排：端口解析、401 重签重试、降级状态、快照写入
+  client.ts         只读白名单客户端
+  aggregate.ts      分池、日序列、窗口、活动额度口径、模型汇总
+  store.ts          node:sqlite 快照库
+  stepcode/         路径解析、密钥与 Cookie、端口探活、金额解析、响应校验
+public/             原生 JS + 手写 SVG 图表 + 手绘样式（无框架、无构建）
+test/               node --test；fixtures/ 里既有构造样例，也有真实响应（real-*.json）
+```
+
+## 已知限制
+
+- 依赖「日志 + secret 文件」这套本机机制；StepCode 改成别的认证方式就需要适配（改动集中在 `secret.ts` + `ports.ts`）。
+- 建立快照之前的历史领取时间与每日剩余只能给近似，不能精确回溯。
+- 上游没有额度流水接口，所以「某一笔消耗冲的是哪个池」不可知，只能给池级汇总。
+- 活动额度的 `status` / `usableNow` 语义由上游定义，看板只展示，不做业务判断。
