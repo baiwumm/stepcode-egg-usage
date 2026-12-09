@@ -229,11 +229,21 @@
       .join("");
   }
 
+  /** 状态文案。state 由服务端按剩余量、到期时间和上游 usableNow 推出；上游状态码原样附在后面 */
   function grantStatus(grant) {
-    if (grant.expired) return `<span class="chip chip--mute">已过期</span>`;
-    if (grant.usableNow) return `<span class="chip chip--ok">可用</span>`;
-    if (grant.nextUsableAtMs) return `<span class="chip chip--warn">${Fmt.relativeDays(grant.nextUsableAtMs)}可用</span>`;
-    return `<span class="chip chip--mute">未生效</span>`;
+    const fallback = { text: "暂不可用", tone: "chip--mute" };
+    const item = {
+      "used-up": { text: "已用完", tone: "chip--mute" },
+      expired: { text: "已过期", tone: "chip--mute" },
+      usable: { text: "可用", tone: "chip--ok" },
+      scheduled: { text: `${Fmt.relativeDays(grant.nextUsableAtMs)}可用`, tone: "chip--warn" },
+      unavailable: fallback,
+    }[grant.state] ?? fallback;
+    const upstream =
+      grant.status === null || grant.status === undefined
+        ? ""
+        : ` <span class="cell-name__sub" title="接口返回的原始状态码，含义由上游定义">上游状态 ${Fmt.escapeHtml(grant.status)}</span>`;
+    return `<span class="chip ${item.tone}">${item.text}</span>${upstream}`;
   }
 
   /** 到期单元格：已过期变灰，3 天内到期标黄，相对天数始终显示 */
@@ -301,14 +311,18 @@
     }
     body.innerHTML = batches
       .map((batch) => {
-        const status = batch.expired
-          ? `<span class="chip chip--mute">已过期</span>`
-          : batch.remaining > 0
-            ? `<span class="chip chip--ok">可用</span>`
-            : `<span class="chip chip--warn">已用完</span>`;
+        // 与明细表同一顺序：先看是否用完，再看是否过期，再看现在有没有能用的
+        const status =
+          batch.grantedTotal - batch.grantedUsed <= 0
+            ? `<span class="chip chip--mute">已用完</span>`
+            : batch.expired
+              ? `<span class="chip chip--mute">已过期</span>`
+              : batch.usableResidual > 0
+                ? `<span class="chip chip--ok">可用</span>`
+                : `<span class="chip chip--mute">暂不可用</span>`;
         return `<tr>
         <td>${batch.expireAtMs ? expiryCell({ expireAtMs: batch.expireAtMs, expired: batch.expired }) : "无到期时间"}</td>
-        <td class="num">${Fmt.count(batch.grantCount)}</td>
+        <td class="num" title="${Fmt.escapeHtml(batch.seriesCodes.join(", "))}">${Fmt.count(batch.grantCount)}</td>
         <td class="num">${Fmt.credits(batch.grantedTotal)}</td>
         <td class="num">${Fmt.credits(batch.grantedUsed)}</td>
         <td class="num">${Fmt.credits(batch.remaining)}</td>

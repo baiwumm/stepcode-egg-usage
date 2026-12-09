@@ -102,6 +102,18 @@ export interface WindowView {
   resetsAtMs?: number;
 }
 
+/** 明细状态：由剩余量、到期时间和上游 usableNow 推出的展示分类 */
+export type GrantState = "used-up" | "expired" | "usable" | "scheduled" | "unavailable";
+
+function grantStateOf(grant: Grant, expired: boolean): GrantState {
+  // 上游过期后不会把剩余清零（real-grants.json 的 2026-1218 过期后仍剩 1.77 亿），剩余为 0 就是用完了
+  if (grant.creditResidual <= 0) return "used-up";
+  if (expired) return "expired";
+  if (grant.usableNow) return "usable";
+  if (grant.nextUsableAtMs !== undefined) return "scheduled";
+  return "unavailable";
+}
+
 export interface GrantRow {
   key: string;
   name: string;
@@ -114,6 +126,10 @@ export interface GrantRow {
   nextUsableAtMs?: number;
   usableNow: boolean;
   expired: boolean;
+  /** 上游返回的原始状态码，含义由上游定义 */
+  status: number | null;
+  /** 展示分类，由剩余量、到期时间和上游 usableNow 推出 */
+  state: GrantState;
   usageRuleDesc?: string;
   /** 看板首次观测到这笔 grant 的时间（观测值，非接口字段，不是领取时间） */
   firstSeenMs?: number;
@@ -324,6 +340,8 @@ export function buildGrantRows(
         ...(grant.nextUsableAtMs !== undefined ? { nextUsableAtMs: grant.nextUsableAtMs } : {}),
         usableNow: grant.usableNow,
         expired,
+        status: grant.status,
+        state: grantStateOf(grant, expired),
         ...(grant.usageRuleDesc !== undefined ? { usageRuleDesc: grant.usageRuleDesc } : {}),
         ...(seen ? { firstSeenMs: seen.firstSeenMs } : {}),
         ...(seen && firstObservedAtMs !== undefined ? { preExisting: seen.firstSeenMs <= firstObservedAtMs } : {}),
@@ -354,6 +372,8 @@ export interface GrantBatch {
   remaining: number;
   /** 批次内已过期但没用完的量 */
   expiredResidual: number;
+  /** 批次内未过期且上游标记 usableNow 的剩余 */
+  usableResidual: number;
   seriesCodes: string[];
   /** 批次内最早一次被观测到的时刻（观测值，非接口字段） */
   firstSeenMs?: number;
@@ -382,6 +402,7 @@ export function buildGrantBatches(
         grantedUsed: 0,
         remaining: 0,
         expiredResidual: 0,
+        usableResidual: 0,
         seriesCodes: [],
       } satisfies GrantBatch);
     batch.grantCount += 1;
@@ -389,6 +410,7 @@ export function buildGrantBatches(
     batch.grantedUsed += grant.creditUsed;
     if (expired) batch.expiredResidual += grant.creditResidual;
     else batch.remaining += grant.creditResidual;
+    if (!expired && grant.usableNow) batch.usableResidual += grant.creditResidual;
     batch.seriesCodes.push(grant.seriesCode);
     const seen = firstSeen.get(grant.key);
     if (seen && (batch.firstSeenMs === undefined || seen.firstSeenMs < batch.firstSeenMs)) {

@@ -177,8 +177,7 @@ test("本地日期字符串不跳天", () => {
   assert.equal(localDateString(now), "2026-12-08");
 });
 
-test("明细按到期时间倒序，过期沉底", () => {
-  const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
+test("明细按到期时间倒序，过期沉底", () => {  const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
   const parsed = parseGrants({
     status: 1,
     grants: [
@@ -358,4 +357,49 @@ test("按模型汇总消耗并按降序排列", () => {
   assert.equal(models[0]?.modelId, "step-5");
   assert.equal(models[0]?.credit, 32100 + 24500);
   assert.equal(models[1]?.modelId, "step-4-turbo");
+});
+
+test("明细状态：用完、过期、可用、定时、暂不可用，并原样带上游状态码", () => {
+  const now = new Date(2026, 11, 9, 12, 0, 0).getTime();
+  const day = 86_400_000;
+  const parsed = parseGrants({
+    status: 1,
+    grants: [
+      { seriesCode: "used", name: "", status: 4, creditTotal: "100", creditUsed: "100", creditResidual: "0", expireAt: (now - day) / 1000 },
+      { seriesCode: "expired", name: "", status: 4, creditTotal: "100", creditUsed: "10", creditResidual: "90", expireAt: (now - day) / 1000 },
+      { seriesCode: "usable", name: "", status: 2, creditTotal: "100", creditUsed: "0", creditResidual: "100", expireAt: (now + day) / 1000, usableNow: true },
+      { seriesCode: "scheduled", name: "", status: 3, creditTotal: "100", creditUsed: "0", creditResidual: "100", expireAt: (now + day) / 1000, nextUsableAt: (now + 3_600_000) / 1000 },
+      { seriesCode: "unavailable", name: "", status: 5, creditTotal: "100", creditUsed: "0", creditResidual: "100", expireAt: (now + day) / 1000 },
+    ],
+  });
+  const byCode = new Map(buildGrantRows(parsed.grants, new Map(), now).map((row) => [row.seriesCode, row]));
+  assert.equal(byCode.get("used")?.state, "used-up");
+  assert.equal(byCode.get("expired")?.state, "expired");
+  assert.equal(byCode.get("usable")?.state, "usable");
+  assert.equal(byCode.get("scheduled")?.state, "scheduled");
+  assert.equal(byCode.get("unavailable")?.state, "unavailable");
+  assert.deepEqual(
+    [...byCode.values()].map((row) => row.status).sort(),
+    [2, 3, 4, 4, 5],
+  );
+  // 构造样例里 campaign-2025-old 的上游状态码 2 原样带出
+  const fixtureGrants = parseGrants(read("grants.json"));
+  assert.equal(
+    buildGrantRows(fixtureGrants.grants, new Map(), now).find((row) => row.seriesCode === "campaign-2025-old")?.status,
+    2,
+  );
+});
+
+test("批次带上现在能用的剩余", () => {
+  const now = Date.now();
+  const parsed = parseGrants({
+    status: 1,
+    grants: [
+      { seriesCode: "a", name: "", creditTotal: "100", creditUsed: "40", creditResidual: "60", expireAt: (now + 5 * 86_400_000) / 1000, usableNow: true },
+      { seriesCode: "b", name: "", creditTotal: "100", creditUsed: "60", creditResidual: "40", expireAt: (now + 5 * 86_400_000) / 1000, usableNow: false },
+    ],
+  });
+  const [batch] = buildGrantBatches(parsed.grants, new Map(), now);
+  assert.equal(batch?.remaining, 100);
+  assert.equal(batch?.usableResidual, 60);
 });
