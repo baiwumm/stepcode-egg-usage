@@ -94,7 +94,9 @@ export interface DashboardState {
   campaigns: {
     hasAvailableActivity: boolean;
     upstreamStatus: number | null;
-    activities: CampaignActivity[];
+    activities: Array<CampaignActivity & { sinceMs?: number }>;
+    /** 最近一次观测到「有可领活动」的时刻（本地观测值） */
+    lastAvailableAtMs?: number;
   };
   /** 按近 7 日均耗估算的活动额度可用天数（估算值，不参与额度口径） */
   campaignDaysLeft?: number;
@@ -386,7 +388,8 @@ export class StepCodeService {
 
     const observationGrants = grants?.grants ?? [];
     const observationDays = dashboard?.usage.days ?? [];
-    if (observationGrants.length > 0 || observationDays.length > 0) {
+    const observationCampaigns = campaigns?.activities ?? [];
+    if (observationGrants.length > 0 || observationDays.length > 0 || observationCampaigns.length > 0) {
       try {
         this.store.record({
           atMs: now,
@@ -399,6 +402,8 @@ export class StepCodeService {
           },
           grants: observationGrants,
           daily: observationDays,
+          campaigns: observationCampaigns,
+          campaignsAvailable: campaigns?.hasAvailableActivity,
         });
         this.store.prune();
       } catch (error) {
@@ -408,6 +413,7 @@ export class StepCodeService {
 
     const refreshedFirstSeen = this.store.firstSeenMap();
     const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now, this.store.meta().firstObservedAtMs);
+    const sinceBySeries = new Map(this.store.campaignStateSince().map((row) => [row.seriesCode, row.sinceMs]));
     const burn = buildBurn(dashboard?.usage.days ?? [], now);
     const campaignDaysLeft = daysOfSupply(campaign?.residual, burn.avg7);
     const combined = combinedRemaining(pools);
@@ -447,7 +453,11 @@ export class StepCodeService {
       campaigns: {
         hasAvailableActivity: campaigns?.hasAvailableActivity ?? false,
         upstreamStatus: campaigns?.upstreamStatus ?? null,
-        activities: campaigns?.activities ?? [],
+        activities: observationCampaigns.map((activity) => ({
+          ...activity,
+          ...(sinceBySeries.has(activity.seriesCode) ? { sinceMs: sinceBySeries.get(activity.seriesCode) } : {}),
+        })),
+        ...(this.store.lastAvailableAtMs() !== undefined ? { lastAvailableAtMs: this.store.lastAvailableAtMs() } : {}),
       },
       ...(campaignDaysLeft !== undefined ? { campaignDaysLeft } : {}),
       grantsMeta: {

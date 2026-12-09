@@ -127,3 +127,26 @@ test("老库迁移沿用最早的观测", () => {
   assert.equal(db.meta().firstObservedAtMs, 1_000);
   db.close();
 });
+
+test("活动状态只在变化时写入，并给出当前状态的起始时间", () => {
+  const db = store();
+  const activity = { seriesCode: "2026-1219", activityType: 1, state: 6, waitReason: 0, ineligibleReason: 0, pageTemplates: [] };
+  db.record({ atMs: 1_000, pools: {}, grants: [], daily: [], campaigns: [activity], campaignsAvailable: false });
+  db.record({ atMs: 2_000, pools: {}, grants: [], daily: [], campaigns: [activity], campaignsAvailable: false });
+  db.record({
+    atMs: 3_000,
+    pools: {},
+    grants: [],
+    daily: [],
+    campaigns: [{ ...activity, state: 1 }],
+    campaignsAvailable: true,
+  });
+  const rows = db["db"].prepare("select at_ms, state, has_available from campaign_state order by at_ms").all() as Array<
+    Record<string, number>
+  >;
+  // 前两次的码相同只写一行，第三次变了再写一行
+  assert.equal(rows.length, 2);
+  assert.deepEqual(db.campaignStateSince(), [{ seriesCode: "2026-1219", sinceMs: 3_000 }]);
+  assert.equal(db.lastAvailableAtMs(), 3_000);
+  db.close();
+});

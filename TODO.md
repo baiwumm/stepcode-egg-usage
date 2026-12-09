@@ -484,7 +484,7 @@ export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
 
 ## B1. 记录活动状态的变化
 
-- [ ] B1 已完成
+- [x] B1 已完成
 
 **问题**
 

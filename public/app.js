@@ -133,10 +133,11 @@
     const available = info.hasAvailableActivity === true;
     $("campaigns-card").classList.toggle("is-live", available);
     document.title = available ? "有可领活动 · StepCode 活动额度看板" : "StepCode 活动额度看板";
+    const lastAvailable = !available && info.lastAvailableAtMs ? ` · 上次标记可领 ${Fmt.dateTime(info.lastAvailableAtMs)}` : "";
     $("campaigns-hint").textContent = available
       ? `上游标记有可领活动 · ${list.length} 个活动 · 状态码由上游定义`
       : list.length > 0
-        ? `当前没有可领活动 · ${list.length} 个活动 · 状态码由上游定义`
+        ? `当前没有可领活动 · ${list.length} 个活动 · 状态码由上游定义${lastAvailable}`
         : "上游没有返回活动";
 
     // 有可领活动时列表最上面放一条提示（空态也放）
@@ -156,12 +157,14 @@
       list
         .map((activity) => {
           // 状态码一律原样展示（包括 0）；非 0 的等待 / 未达标原因沿用警示色
-          const chip = (label, value, tone) =>
+          const chip = (label, value, tone, title) =>
             value === null || value === undefined
               ? ""
-              : `<span class="chip ${value ? tone : "chip--mute"}">${label} ${Fmt.escapeHtml(value)}</span>`;
+              : `<span class="chip ${value ? tone : "chip--mute"}"${title ? ` title="${Fmt.escapeHtml(title)}"` : ""}>${label} ${Fmt.escapeHtml(
+                  value,
+                )}</span>`;
           const chips = [
-            chip("状态", activity.state, "chip--mute"),
+            chip("状态", activity.state, "chip--mute", activity.sinceMs ? `自 ${Fmt.dateTime(activity.sinceMs)} 起没变过` : ""),
             chip("等待原因", activity.waitReason, "chip--warn"),
             chip("未达标原因", activity.ineligibleReason, "chip--bad"),
             chip("类型", activity.activityType, "chip--mute"),

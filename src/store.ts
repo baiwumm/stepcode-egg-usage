@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { DailyUsage, Grant } from "./stepcode/shape.ts";
+import type { CampaignActivity, DailyUsage, Grant } from "./stepcode/shape.ts";
 
 export interface PoolObservation {
   subscriptionTotal?: number;
@@ -18,6 +18,9 @@ export interface Observation {
   pools: PoolObservation;
   grants: Grant[];
   daily: DailyUsage[];
+  /** 本次刷新看到的活动列表（用于记录状态变化） */
+  campaigns?: CampaignActivity[];
+  campaignsAvailable?: boolean;
 }
 
 export interface HistoryPoint {
@@ -84,6 +87,17 @@ create index if not exists idx_obs_at on obs (at_ms);
 create table if not exists store_meta (
   key text primary key,
   value text not null
+);
+
+create table if not exists campaign_state (
+  series_code text not null,
+  at_ms integer not null,
+  activity_type integer,
+  state integer,
+  wait_reason integer,
+  ineligible_reason integer,
+  has_available integer not null,
+  primary key (series_code, at_ms)
 );
 `;
 
@@ -179,6 +193,38 @@ export class SnapshotStore {
       );
       for (const day of daily) upsertDay.run(day.date, day.calls, day.credit, atMs);
 
+      // 活动状态只在变化时写入，不裁剪：每个系列的行数就是它变过的次数
+      const latestCampaign = this.db.prepare(
+        `select activity_type, state, wait_reason, ineligible_reason, has_available
+           from campaign_state where series_code = ? order by at_ms desc limit 1`,
+      );
+      const insertCampaign = this.db.prepare(
+        `insert into campaign_state (series_code, at_ms, activity_type, state, wait_reason, ineligible_reason, has_available)
+         values (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const available = observation.campaignsAvailable ? 1 : 0;
+      for (const activity of observation.campaigns ?? []) {
+        const latest = latestCampaign.get(activity.seriesCode) as Record<string, number | null> | undefined;
+        const unchanged =
+          latest !== undefined &&
+          latest.activity_type === activity.activityType &&
+          latest.state === activity.state &&
+          latest.wait_reason === activity.waitReason &&
+          latest.ineligible_reason === activity.ineligibleReason &&
+          latest.has_available === available;
+        if (!unchanged) {
+          insertCampaign.run(
+            activity.seriesCode,
+            atMs,
+            activity.activityType,
+            activity.state,
+            activity.waitReason,
+            activity.ineligibleReason,
+            available,
+          );
+        }
+      }
+
       this.db.exec("commit");
     } catch (error) {
       this.db.exec("rollback");
@@ -236,6 +282,28 @@ export class SnapshotStore {
       preExisting: firstObservedAtMs !== undefined && Number(row.first_seen_ms) <= firstObservedAtMs,
       ...(row.prev_obs_ms !== null ? { prevObsAtMs: Number(row.prev_obs_ms) } : {}),
     }));
+  }
+
+  /** 每个活动系列当前这组上游码首次被看到的时刻。 */
+  campaignStateSince(): Array<{ seriesCode: string; sinceMs: number }> {
+    const rows = this.db
+      .prepare(
+        `select c.series_code, c.at_ms
+           from campaign_state c
+           join (select series_code, max(at_ms) as at_ms from campaign_state group by series_code) latest
+             on latest.series_code = c.series_code and latest.at_ms = c.at_ms
+          order by c.at_ms desc`,
+      )
+      .all() as Array<Record<string, number | string>>;
+    return rows.map((row) => ({ seriesCode: String(row.series_code), sinceMs: Number(row.at_ms) }));
+  }
+
+  /** 最近一次观测到「有可领活动」的时刻。 */
+  lastAvailableAtMs(): number | undefined {
+    const row = this.db
+      .prepare("select max(at_ms) as at_ms from campaign_state where has_available = 1")
+      .get() as { at_ms: number | null } | undefined;
+    return row && row.at_ms !== null ? Number(row.at_ms) : undefined;
   }
 
   meta(): StoreMeta {

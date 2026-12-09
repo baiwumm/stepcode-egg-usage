@@ -101,6 +101,8 @@ test("活动列表与领取批次：状态码原样透传，批次按到期归�
   assert.equal(state.campaigns.activities[0]?.seriesCode, "2026-1219");
   assert.equal(state.campaigns.activities[0]?.state, 6);
   assert.equal(state.campaigns.activities[0]?.verifyUrl, undefined);
+  // 活动状态的起始时间来自本次刷新后的本地观测
+  assert.equal(typeof state.campaigns.activities[0]?.sinceMs, "number");
 
   // 14 笔按到期时间归成 4 批，12-06 那批 10 笔
   assert.equal(state.grantBatches.length, 4);
