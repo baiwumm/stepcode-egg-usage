@@ -1,14 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  AmountParseError,
-  formatCompact,
-  formatCredits,
-  parseAmount,
-  parseEpochMs,
-  parseOptionalAmount,
-  percent,
-} from "../src/stepcode/amounts.ts";
+import { AmountParseError, parseAmount, parseEpochMs, parseOptionalAmount } from "../src/stepcode/amounts.ts";
 
 test("整数、小数、字符串金额都能解析", () => {
   assert.equal(parseAmount(1234), 1234);
@@ -41,13 +33,4 @@ test("时间戳按数量级识别秒与毫秒", () => {
   assert.equal(parseEpochMs(0), undefined);
   assert.equal(parseEpochMs(null), undefined);
   assert.equal(parseEpochMs("abc"), undefined);
-});
-
-test("展示格式化", () => {
-  assert.equal(formatCredits(1234567.5), "1,234,567.5");
-  assert.equal(formatCredits(undefined), "—");
-  assert.equal(formatCompact(12_345_678), "1234.57 万");
-  assert.equal(formatCompact(1234), "1,234");
-  assert.equal(percent(50, 200), 25);
-  assert.equal(percent(2, 0), 0);
 });

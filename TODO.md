@@ -707,8 +707,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## D6. 删除 `amounts.ts` 里没人用的格式化函数
 
-- [ ] D6 已完成
-- 待确认：等操作者决策，未动手。
+- [x] D6 已完成（操作者 2026-12-09 问答确认）
 
 - **现状**：`formatCredits`、`formatCompact`、`percent`（连同 `numberFormat`、`trimZero`）没有任何生产代码调用，前端用的是 `public/format.js` 里的一套。它们有一个测试「展示格式化」。
 - **要确认的**：是否打算留作以后复用。不复用就删掉函数、`test/amounts.test.ts` 里对应的 import 和那个用例。

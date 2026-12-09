@@ -64,28 +64,3 @@ export function parseEpochMs(value: unknown, field = "time"): number | undefined
   if (ms < 1e12 || ms > 4.1e12) return undefined;
   return Math.round(ms);
 }
-
-const numberFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
-
-export function formatCredits(value: number | undefined | null): string {
-  if (value === undefined || value === null || !Number.isFinite(value)) return "—";
-  return numberFormat.format(value);
-}
-
-/** 卡片上的紧凑写法：12.3 万 / 1.2 亿。 */
-export function formatCompact(value: number | undefined | null): string {
-  if (value === undefined || value === null || !Number.isFinite(value)) return "—";
-  const abs = Math.abs(value);
-  if (abs >= 1e8) return `${trimZero(value / 1e8)} 亿`;
-  if (abs >= 1e4) return `${trimZero(value / 1e4)} 万`;
-  return numberFormat.format(value);
-}
-
-function trimZero(value: number): string {
-  return value.toFixed(2).replace(/\.?0+$/u, "");
-}
-
-export function percent(part: number, total: number): number {
-  if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0) return 0;
-  return Math.min(100, Math.max(0, (part / total) * 100));
-}
