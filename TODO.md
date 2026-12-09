@@ -608,7 +608,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## C3. README「已知限制」补三条
 
-- [ ] C3 已完成
+- [x] C3 已完成
 
 在 `README.md`「已知限制」末尾加：
 
