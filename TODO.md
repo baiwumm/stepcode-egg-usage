@@ -565,7 +565,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## B3. 概览卡悬停显示精确值
 
-- [ ] B3 已完成
+- [x] B3 已完成
 
 **问题**
 

@@ -210,6 +210,7 @@
       {
         label: "当前可用",
         value: Fmt.compact(usable),
+        exact: usable,
         unit: "",
         note: campaignNote(usable, usableCount, grantCount, data.campaignDaysLeft, pool?.usableResidual),
         tone: usable > 0 ? "ok" : "mute",
@@ -217,6 +218,7 @@
       {
         label: "累计领取",
         value: Fmt.compact(granted),
+        exact: granted,
         unit: "",
         note: grantCount > 0 ? `${grantCount} 笔发放` : "—",
         tone: "mute",
@@ -224,6 +226,7 @@
       {
         label: "已用",
         value: Fmt.compact(used),
+        exact: used,
         unit: "",
         note: usedPercent === undefined ? "—" : `占累计领取 ${Fmt.pct(usedPercent)}`,
         tone: "mute",
@@ -231,6 +234,7 @@
       {
         label: "已过期未用",
         value: Fmt.compact(expired),
+        exact: expired,
         unit: "",
         note: expired > 0 ? "过期后不再可用" : "没有过期浪费",
         tone: expired > 0 ? "warn" : "mute",
@@ -241,9 +245,9 @@
       .map(
         (item) => `<article class="card stat stat--${item.tone}">
         <div class="stat__label">${Fmt.escapeHtml(item.label)}</div>
-        <div class="stat__value"><span class="stat__num">${Fmt.escapeHtml(item.value)}</span><span class="stat__unit">${Fmt.escapeHtml(
-          item.unit,
-        )}</span></div>
+        <div class="stat__value" title="精确值 ${Fmt.credits(item.exact)}"><span class="stat__num">${Fmt.escapeHtml(
+          item.value,
+        )}</span><span class="stat__unit">${Fmt.escapeHtml(item.unit)}</span></div>
         <div class="stat__note">${Fmt.escapeHtml(item.note)}</div>
       </article>`,
       )
