@@ -1,0 +1,36 @@
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        还在发散阶段的想法放这里；已成型的诉求请开 [Feature request](https://github.com/baiwumm/stepcode-egg-usage/issues/new?template=feature_request.yml)。
+
+        本项目的两条底线：零依赖零构建、不猜上游语义。想法最终落地时需要兼容这两条。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 关于哪一块
+      options:
+        - 看板页面（渲染 / 主题 / 交互）
+        - 数据与口径（汇总、排序、天数估算、状态文案）
+        - 连接与端口探活
+        - 快照库与历史（data.db）
+        - CLI（once / --json / --dry-run）
+        - 可领活动
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 想法
+      description: 解决什么问题、大概什么形态。可以是草图或一句话。
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 发布前确认
+      options:
+        - label: 我已搜索过现有 issue 与 discussion。
+          required: true

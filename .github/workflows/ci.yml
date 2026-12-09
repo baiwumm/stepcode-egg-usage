@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # engines 要求 >= 22.18（类型剥离 + node:sqlite）；24 为当前 LTS 线
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      # 零依赖：无需 install，直接跑测试。npm run check 里的 dry-run
+      # 需要本机 StepCode 日志与密钥，CI 上没有，只跑 npm test。
+      - run: npm test

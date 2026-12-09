@@ -1,0 +1,12 @@
+blank_issues_enabled: false
+
+contact_links:
+  - name: 💬 使用与排查提问 / Ask a question
+    url: https://github.com/baiwumm/stepcode-egg-usage/discussions/categories/q-a
+    about: 连不上 StepCode、端口探活失败、数据口径疑问，先到 Discussions 的 Q&A。
+  - name: 💡 想法与建议 / Share an idea
+    url: https://github.com/baiwumm/stepcode-egg-usage/discussions/categories/ideas
+    about: 还在讨论阶段的想法放 Ideas；已成型的诉求再开 issue。
+  - name: 🔒 私密报告安全问题 / Report a security issue
+    url: https://github.com/baiwumm/stepcode-egg-usage/security/advisories/new
+    about: 涉及 web-auth-secret、Cookie 签名或本机边界的漏洞，请勿在公开 issue 中披露细节。

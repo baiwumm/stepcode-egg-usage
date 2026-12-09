@@ -1,0 +1,14 @@
+version: 2
+
+updates:
+  # 本仓库零运行时依赖，npm 生态没有可更新项；只跟踪工作流里 pin 的 actions 版本
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci(deps)"
