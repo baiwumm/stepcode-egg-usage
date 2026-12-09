@@ -13,6 +13,8 @@ export interface PoolView {
   expiresAtMs?: number;
   grantCount?: number;
   usableCount?: number;
+  /** 活动额度：未过期且上游标记 usableNow 的剩余 */
+  usableResidual?: number;
   /** 活动额度：历史累计领取（含已过期） */
   grantedTotal?: number;
   /** 活动额度：历史累计已用（含已过期的那部分） */
@@ -38,6 +40,8 @@ export interface CampaignTotals {
   expiredResidual: number;
   grantCount: number;
   usableCount: number;
+  /** 未过期且上游标记 usableNow 的剩余 */
+  usableResidual: number;
 }
 
 /**
@@ -59,6 +63,7 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
       expiredResidual: 0,
       grantCount: 0,
       usableCount: 0,
+      usableResidual: total.creditResidual,
     };
   }
 
@@ -69,6 +74,7 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
   let grantedUsed = 0;
   let expiredResidual = 0;
   let usableCount = 0;
+  let usableResidual = 0;
   for (const grant of list) {
     const expired = grant.expireAtMs !== undefined && grant.expireAtMs <= now;
     grantedTotal += grant.creditTotal;
@@ -80,7 +86,10 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
     total += grant.creditTotal;
     used += grant.creditUsed;
     residual += grant.creditResidual;
-    if (grant.usableNow) usableCount += 1;
+    if (grant.usableNow) {
+      usableCount += 1;
+      usableResidual += grant.creditResidual;
+    }
   }
   return {
     total,
@@ -91,6 +100,7 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
     expiredResidual,
     grantCount: list.length,
     usableCount,
+    usableResidual,
   };
 }
 
@@ -198,6 +208,7 @@ export function buildPools(plan: PlanDashboard | undefined, grants: GrantsRespon
       ...(percent !== undefined ? { remainingPercent: percent } : {}),
       grantCount: campaign.grantCount,
       usableCount: campaign.usableCount,
+      usableResidual: campaign.usableResidual,
       grantedTotal: campaign.grantedTotal,
       grantedUsed: campaign.grantedUsed,
       expiredResidual: campaign.expiredResidual,

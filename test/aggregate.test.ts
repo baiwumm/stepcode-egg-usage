@@ -80,6 +80,7 @@ test("池分开展示：活动池按有效期拆分，未过期才计入可用",
   assert.equal(pools[2]?.remaining, 1299999.5);
   assert.equal(pools[2]?.grantCount, 3);
   assert.equal(pools[2]?.usableCount, 2);
+  assert.equal(pools[2]?.usableResidual, 1299999.5);
   assert.equal(pools[2]?.expiredResidual, 200000);
   assert.equal(pools[2]?.grantedTotal, 3000000);
   // 三个池独立相加，仅用于「合计」小字
@@ -271,6 +272,7 @@ test("真实 grants：上游 total 为 0 时以逐笔求和为准，有效与已
   assert.equal(totals?.total, 0);
   assert.equal(totals?.residual, 0);
   assert.equal(totals?.usableCount, 0);
+  assert.equal(totals?.usableResidual, 0);
   assert.equal(totals?.grantCount, 14);
   assert.equal(totals?.grantedTotal, 2_800_500_000);
   assert.equal(totals?.grantedUsed, 2_623_117_408);

@@ -114,13 +114,15 @@
     return days >= 10 ? String(Math.round(days)) : days.toFixed(1);
   }
 
-  /** 「当前可用」卡的说明：有效期内的笔数 + 按近 7 日均耗估算还能用几天 */
-  function campaignNote(usable, usableCount, grantCount, daysLeft) {
+  /** 「当前可用」卡的说明：有效期内的笔数 + 暂不可用量 + 按近 7 日总消耗估算还能用几天 */
+  function campaignNote(usable, usableCount, grantCount, daysLeft, usableResidual) {
     if (grantCount === 0) return "还没有活动额度";
-    const base = `${usableCount}/${grantCount} 笔仍在有效期`;
+    const held =
+      usableResidual !== undefined && usable - usableResidual > 0 ? ` · 其中 ${Fmt.compact(usable - usableResidual)} 暂不可用` : "";
+    const base = `${usableCount}/${grantCount} 笔仍在有效期${held}`;
     if (usable <= 0) return `${base} · 当前无可用量`;
     if (daysLeft === undefined) return `${base} · 近 7 日无消耗，暂不估算`;
-    return `${base} · 按近 7 日均耗还能用 ${fmtDays(daysLeft)} 天`;
+    return `${base} · 按近 7 日总消耗估算还能用 ${fmtDays(daysLeft)} 天`;
   }
 
   /** 可领活动：上游活动列表（不是已发放的 grant），状态码原样展示 */
@@ -190,7 +192,7 @@
         label: "当前可用",
         value: Fmt.compact(usable),
         unit: "",
-        note: campaignNote(usable, usableCount, grantCount, data.campaignDaysLeft),
+        note: campaignNote(usable, usableCount, grantCount, data.campaignDaysLeft, pool?.usableResidual),
         tone: usable > 0 ? "ok" : "mute",
       },
       {
