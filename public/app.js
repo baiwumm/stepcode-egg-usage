@@ -134,82 +134,11 @@
     return `${base} · 按近 7 日${basis}消耗估算还能用 ${fmtDays(daysLeft)} 天`;
   }
 
-  /** 可领活动：上游活动列表（不是已发放的 grant），状态码原样展示 */
-  function renderCampaigns(data) {
-    const info = data.campaigns || {};
-    const list = info.activities || [];
-    const available = info.hasAvailableActivity === true;
-    $("campaigns-card").classList.toggle("is-live", available);
+  /** 上游「当前有可领活动」标记：提示放在明细表标题旁，页面标题也加提示 */
+  function renderCampaignFlag(data) {
+    const available = data.campaigns?.hasAvailableActivity === true;
     document.title = available ? "有可领活动 · StepCode 活动额度看板" : "StepCode 活动额度看板";
-    const lastAvailable = !available && info.lastAvailableAtMs ? ` · 上次标记可领 ${Fmt.dateTime(info.lastAvailableAtMs)}` : "";
-    $("campaigns-hint").textContent = available
-      ? `上游标记有可领活动 · ${list.length} 个活动 · 状态码由上游定义`
-      : list.length > 0
-        ? `当前没有可领活动 · ${list.length} 个活动 · 状态码由上游定义${lastAvailable}`
-        : "上游没有返回活动";
-
-    // 有可领活动时列表最上面放一条提示（空态也放）
-    const liveStrip = available ? `<div class="campaigns-live">上游标记现在有可领活动，领取后点「刷新」查看</div>` : "";
-
-    const box = $("campaigns-list");
-    if (list.length === 0) {
-      box.innerHTML = `${liveStrip}<div class="empty" style="padding:26px">
-        ${EMPTY_DOODLE}
-        <div class="empty__sub">接口没有返回活动列表。有新活动时这里会列出活动系列、上游状态码与领取入口。</div>
-      </div>`;
-      return;
-    }
-
-    box.innerHTML =
-      liveStrip +
-      list
-        .map((activity) => {
-          // 状态码有中文文案（内置或 labels.json）才显示 chip；没有的塞进悬停提示，保持界面干净
-          const chips = [];
-          if (activity.state !== null && activity.state !== undefined) {
-            const hover =
-              (activity.stateLabel
-                ? `上游状态码 ${Fmt.escapeHtml(activity.state)}`
-                : `上游状态码 ${Fmt.escapeHtml(activity.state)}，含义待对照 StepCode 确认`) +
-              (activity.sinceMs ? `；自 ${Fmt.dateTime(activity.sinceMs)} 起没变过` : "");
-            const label = activity.stateLabel
-              ? `状态 ${Fmt.escapeHtml(activity.state)} · ${Fmt.escapeHtml(activity.stateLabel)}`
-              : "状态未知";
-            chips.push(`<span class="chip chip--mute" title="${Fmt.escapeHtml(hover)}">${label}</span>`);
-          }
-          if (activity.waitReason !== null && activity.waitReason !== undefined && activity.waitReason !== 0) {
-            chips.push(
-              `<span class="chip chip--warn">等待原因 ${Fmt.escapeHtml(activity.waitReason)}${
-                activity.waitReasonLabel ? ` · ${Fmt.escapeHtml(activity.waitReasonLabel)}` : ""
-              }</span>`,
-            );
-          }
-          if (activity.ineligibleReason !== null && activity.ineligibleReason !== undefined && activity.ineligibleReason !== 0) {
-            chips.push(
-              `<span class="chip chip--bad">未达标原因 ${Fmt.escapeHtml(activity.ineligibleReason)}${
-                activity.ineligibleReasonLabel ? ` · ${Fmt.escapeHtml(activity.ineligibleReasonLabel)}` : ""
-              }</span>`,
-            );
-          }
-          if (activity.activityType !== null && activity.activityType !== undefined) {
-            chips.push(`<span class="chip chip--mute">类型 ${Fmt.escapeHtml(activity.activityType)}</span>`);
-          }
-          const url = activity.verifyUrl || "";
-          const link = /^https?:\/\//i.test(url)
-            ? `<a class="campaign-item__link" href="${Fmt.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">领取入口 ↗</a>`
-            : "";
-          const templates = (activity.pageTemplates || []).length
-            ? `<span class="campaign-item__meta">${activity.pageTemplates.length} 个活动页</span>`
-            : "";
-          return `<div class="campaign-item">
-        <div class="campaign-item__main">
-          <span class="campaign-item__code" title="活动系列编号，形似日期但不是日期">${seriesLabel(activity.seriesCode)}</span>
-          <span class="campaign-item__meta">${chips}</span>
-        </div>
-        <div class="campaign-item__side">${link}${templates}</div>
-      </div>`;
-        })
-        .join("");
+    $("grants-hint").textContent = available ? "上游标记有可领活动，领取后点「刷新」查看" : "";
   }
 
   /** 活动额度概览：只统计活动发放的额度（当前可用 / 累计领取 / 已用 / 已过期未用） */
@@ -250,11 +179,11 @@
         tone: "mute",
       },
       {
-        label: "已过期未用",
+        label: "未用",
         value: Fmt.compact(expired),
         exact: expired,
         unit: "",
-        note: expired > 0 ? "过期后不再可用" : "没有过期浪费",
+        note: granted > 0 ? `占累计领取 ${Fmt.pct((expired / granted) * 100)}` : "—",
         tone: expired > 0 ? "warn" : "mute",
       },
     ];
@@ -274,10 +203,11 @@
 
   /** 状态文案。state 由服务端按剩余量、到期时间和上游 usableNow 推出；有已核实文案的码才附在后面 */
   function grantStatus(grant) {
+    // 每种状态一种颜色：可用绿、待可用 / 未领取琥珀、暂不可用灰线、已过期灰虚线、已用完灰底
     const fallback = { text: "暂不可用", tone: "chip--mute" };
     const item = {
-      "used-up": { text: "已用完", tone: "chip--mute" },
-      expired: { text: "已过期", tone: "chip--mute" },
+      "used-up": { text: "已用完", tone: "chip--done" },
+      expired: { text: "已过期", tone: "chip--past" },
       usable: { text: "可用", tone: "chip--ok" },
       scheduled: { text: `${Fmt.relativeDays(grant.nextUsableAtMs)}可用`, tone: "chip--warn" },
       unavailable: fallback,
@@ -290,25 +220,43 @@
     return `<span class="chip ${item.tone}">${item.text}</span>${upstream}`;
   }
 
-  /** 系列编号（如 2026-1202）形似日期但只是上游的活动 ID；加「活动」前缀消除歧义 */
-  function seriesLabel(seriesCode) {
-    return `活动 ${Fmt.escapeHtml(seriesCode)}`;
+  /** 批次编号（如 2026-1202）：上游 seriesCode，形似日期但不是日期。列标题与悬停文案已说明，行内不再加前缀 */
+  function batchCode(seriesCode) {
+    return Fmt.escapeHtml(seriesCode);
   }
 
-  /** 到期单元格：已过期变灰，3 天内到期标黄，相对天数始终显示 */
+  /** 有效期至：显示完整到期时间（带秒）；已过期变灰，3 天内到期标黄 */
   function expiryCell(grant) {
     if (!grant.expireAtMs) return "—";
     const soon = !grant.expired && grant.expireAtMs - Date.now() <= 3 * 86_400_000;
     const tone = grant.expired ? "exp exp--past" : soon ? "exp exp--soon" : "exp";
-    return `<span class="${tone}">${Fmt.dateOnly(grant.expireAtMs)}</span> <span class="cell-name__sub">${Fmt.relativeDays(
-      grant.expireAtMs,
-    )}</span>`;
+    return `<span class="${tone}">${Fmt.dateTimeSeconds(grant.expireAtMs)}</span>`;
   }
 
+  /**
+   * 明细表的排序：与服务端 buildGrantRows 一致——先按批次编号倒序（新的在前），
+   * 同一批次内再按到期时间倒序、剩余量倒序。不看可用与过期状态。
+   */
+  function compareRows(left, right) {
+    const byCode = String(right.code).localeCompare(String(left.code), "en", { numeric: true });
+    if (byCode !== 0) return byCode;
+    if (left.expireAtMs !== undefined && right.expireAtMs !== undefined) {
+      const byExpiry = right.expireAtMs - left.expireAtMs;
+      if (byExpiry !== 0) return byExpiry;
+    }
+    return (right.residual ?? 0) - (left.residual ?? 0);
+  }
+
+  /**
+   * 明细表：每笔活动额度一行；活动轮次里没有对应 grant 的批次也占一行，按同一套规则排序。
+   * 轮次行只表明「这一批没拿到额度」，金额与到期留空，不参与任何合计（合计只看 grant）。
+   */
   function renderGrants(data) {
     const grants = data.grants || [];
+    const grantedCodes = new Set(grants.map((grant) => grant.seriesCode));
+    const rounds = (data.campaigns?.activities || []).filter((activity) => !grantedCodes.has(activity.seriesCode));
     const body = $("grants-body");
-    if (grants.length === 0) {
+    if (grants.length === 0 && rounds.length === 0) {
       body.innerHTML = `<tr><td colspan="7"><div class="empty" style="padding:34px">
         ${EMPTY_DOODLE}
         <div class="empty__title">当前没有活动额度</div>
@@ -316,16 +264,33 @@
       </div></td></tr>`;
       return;
     }
-    body.innerHTML = grants
-      .map(
-        (grant) => {
-          // 接口 name 为空时 parseGrants 会回退成 seriesCode：此时标题直接用「活动 编号」，避免看起来像日期
-          const named = grant.name !== grant.seriesCode;
-          return `<tr>
+    const rows = [
+      ...grants.map((grant) => ({
+        code: grant.seriesCode,
+        expireAtMs: grant.expireAtMs,
+        residual: grant.creditResidual,
+        html: grantRow(grant),
+      })),
+      // 轮次行没有额度也没有到期时间，按批次编号参与同一套排序
+      ...rounds.map((activity) => ({
+        code: activity.seriesCode,
+        expireAtMs: undefined,
+        residual: 0,
+        html: roundRow(activity),
+      })),
+    ];
+    body.innerHTML = rows.sort(compareRows).map((row) => row.html).join("");
+  }
+
+  /** 一笔 grant 的明细行；可用时段（usageRuleDesc）放在批次编号下面 */
+  function grantRow(grant) {
+    // 接口 name 为空时 parseGrants 会回退成 seriesCode：此时标题直接用批次编号，避免看起来像日期
+    const named = grant.name !== grant.seriesCode;
+    return `<tr>
         <td>
           <div class="cell-name">
-            <span class="cell-name__title">${named ? Fmt.escapeHtml(grant.name) : seriesLabel(grant.seriesCode)}</span>
-            ${named ? `<span class="cell-name__sub">${seriesLabel(grant.seriesCode)}</span>` : ""}
+            <span class="cell-name__title">${named ? Fmt.escapeHtml(grant.name) : batchCode(grant.seriesCode)}</span>
+            ${named ? `<span class="cell-name__sub">${batchCode(grant.seriesCode)}</span>` : ""}
             ${
               grant.usageRuleDesc
                 ? `<span class="cell-name__rule" title="${Fmt.escapeHtml(grant.usageRuleDesc)}">${Fmt.escapeHtml(grant.usageRuleDesc)}</span>`
@@ -340,13 +305,32 @@
         )}</td>
         <td>${expiryCell(grant)}</td>
         <td>${grantStatus(grant)}</td>
-        <td class="cell-name__sub" title="看板第一次看到这笔额度的时间，不是领取时间">${
-          grant.preExisting ? "启用前已有" : grant.firstSeenMs ? Fmt.dateTime(grant.firstSeenMs) : "首次观测中"
+        <td class="cell-name__sub" title="看板第一次看到这笔额度的时刻，不是领取时间；上游不返回领取时间">${
+          grant.preExisting || !grant.firstSeenMs ? "--" : Fmt.dateTime(grant.firstSeenMs)
         }</td>
       </tr>`;
-        },
-      )
-      .join("");
+  }
+
+  /** 没有对应 grant 的活动轮次：状态写「未领取」，上游状态码放进悬停提示 */
+  function roundRow(activity) {
+    const code = activity.state === null || activity.state === undefined ? "—" : Fmt.escapeHtml(activity.state);
+    const hover = `上游状态码 ${code}${activity.stateLabel ? ` · ${activity.stateLabel}` : ""}；这一批次在明细里没有对应的活动额度${
+      activity.sinceMs ? `；状态码自 ${Fmt.dateTime(activity.sinceMs)} 起没变过` : ""
+    }`;
+    return `<tr>
+        <td>
+          <div class="cell-name">
+            <span class="cell-name__title">${batchCode(activity.seriesCode)}</span>
+            <span class="cell-name__sub">活动轮次 · 无对应发放</span>
+          </div>
+        </td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td>—</td>
+        <td><span class="chip chip--warn" title="${Fmt.escapeHtml(hover)}">未领取</span></td>
+        <td class="cell-name__sub">--</td>
+      </tr>`;
   }
 
   /** 到期批次：同一到期时间的多笔归一批，用来解释「不是所有额度都同一天过期」 */
@@ -367,15 +351,15 @@
         // 与明细表同一顺序：先看是否用完，再看是否过期，再看现在有没有能用的
         const status =
           batch.grantedTotal - batch.grantedUsed <= 0
-            ? `<span class="chip chip--mute">已用完</span>`
+            ? `<span class="chip chip--done">已用完</span>`
             : batch.expired
-              ? `<span class="chip chip--mute">已过期</span>`
+              ? `<span class="chip chip--past">已过期</span>`
               : batch.usableResidual > 0
                 ? `<span class="chip chip--ok">可用</span>`
                 : `<span class="chip chip--mute">暂不可用</span>`;
         return `<tr>
         <td>${batch.expireAtMs ? expiryCell({ expireAtMs: batch.expireAtMs, expired: batch.expired }) : "无到期时间"}</td>
-        <td class="num" title="包含：${batch.seriesCodes.map((code) => seriesLabel(code)).join("、")}">${Fmt.count(batch.grantCount)}</td>
+        <td class="num" title="包含：${batch.seriesCodes.map((code) => batchCode(code)).join("、")}">${Fmt.count(batch.grantCount)}</td>
         <td class="num">${Fmt.credits(batch.grantedTotal)}</td>
         <td class="num">${Fmt.credits(batch.grantedUsed)}</td>
         <td class="num">${Fmt.credits(batch.remaining)}</td>
@@ -404,13 +388,13 @@
     });
   }
 
-  /** 额度出现记录：时间是看板首次看到该笔额度的时刻，不是领取时间（上游没有领取时间字段） */
+  /** 额度出现记录：时间是看板首次看到该笔额度的时刻，和明细表的「领取时间」同源（上游没有领取时间字段） */
   function renderTimeline(data) {
     const events = data.appearances || [];
     const box = $("timeline");
     const limitNote = events.length >= 60 ? " · 只显示最近 60 条" : "";
     $("timeline-hint").textContent = data.meta?.observationCount
-      ? `${data.meta.observationCount} 次观测 · 时间是看板首次看到该笔额度的时刻，不是领取时间${limitNote}`
+      ? `${data.meta.observationCount} 次观测 · 和明细的「领取时间」是同一个值：看板首次看到该笔额度的时刻${limitNote}`
       : `来自本地快照${limitNote}`;
     if (events.length === 0) {
       box.innerHTML = `<div class="empty" style="padding:28px">${EMPTY_DOODLE}<div class="empty__sub">还没有记录。之后新出现的额度会列在这里，并给出出现的时间段。</div></div>`;
@@ -438,15 +422,15 @@
           <span class="tl-item__time">${Fmt.dateTime(event.firstSeenMs)}</span>
           <span class="tl-item__amount">+${Fmt.credits(event.creditTotal)}</span>
         </div>
-        <div class="tl-item__name">${named ? Fmt.escapeHtml(event.name) : seriesLabel(event.seriesCode)}</div>
-        <div class="tl-item__sub">${named ? `${seriesLabel(event.seriesCode)} · ` : ""}${when} · ${expiryText(event.expireAtMs)}</div>
+        <div class="tl-item__name">${named ? Fmt.escapeHtml(event.name) : batchCode(event.seriesCode)}</div>
+        <div class="tl-item__sub">${named ? `批次 ${batchCode(event.seriesCode)} · ` : ""}${when} · ${expiryText(event.expireAtMs)}</div>
       </div>`;
     });
 
     // 看板启用前就存在的归成一张卡：它们的「首次观测」只是启动时刻，逐条列会被读成一次领取
     if (preExisting.length > 0) {
       const total = preExisting.reduce((sum, event) => sum + event.creditTotal, 0);
-      const codes = preExisting.map((event) => seriesLabel(event.seriesCode)).join("、");
+      const codes = preExisting.map((event) => batchCode(event.seriesCode)).join("、");
       cards.push(`<div class="tl-item" title="${Fmt.escapeHtml(codes)}">
         <div class="tl-item__top">
           <span class="tl-item__amount">共 ${Fmt.compact(total)}</span>
@@ -476,7 +460,7 @@
     if (!data) return;
     renderConnection(data);
     renderCampaign(data);
-    renderCampaigns(data);
+    renderCampaignFlag(data);
     renderGrants(data);
     renderBatches(data);
     renderRemain(data);

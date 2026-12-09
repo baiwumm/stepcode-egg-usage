@@ -265,11 +265,10 @@ export function buildGrantRows(
       } satisfies GrantRow;
     })
     .sort((left, right) => {
-      // 可用优先、过期沉底；同组内按到期时间倒序（晚到期的在前，近似「新额度在前」），再比剩余量
-      if (left.expired !== right.expired) return left.expired ? 1 : -1;
-      if (left.usableNow !== right.usableNow) return left.usableNow ? -1 : 1;
-      if (left.expireAtMs === undefined && right.expireAtMs !== undefined) return 1;
-      if (left.expireAtMs !== undefined && right.expireAtMs === undefined) return -1;
+      // 先按批次编号倒序（编号大的、较新的批次在前），不看可用与过期状态；
+      // 只影响展示顺序，不解释编号含义。同一批次内按到期时间倒序，再比剩余量。
+      const bySeries = right.seriesCode.localeCompare(left.seriesCode, "en", { numeric: true });
+      if (bySeries !== 0) return bySeries;
       if (left.expireAtMs !== undefined && right.expireAtMs !== undefined) {
         const byExpiry = right.expireAtMs - left.expireAtMs;
         if (byExpiry !== 0) return byExpiry;

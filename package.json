@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "description": "StepCode 活动额度看板：读本地 web 服务日志与认证密钥，只读调用本机接口，展示活动额度的领取、可用、已用与过期明细。",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baiwumm/stepcode-egg-usage.git"
+  },
   "engines": {
     "node": ">=22.18"
   },

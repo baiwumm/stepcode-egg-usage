@@ -255,19 +255,41 @@ tbody tr:hover {
   transform: rotate(-1deg);
 }
 
+/*
+ * 状态标记：参考 Looseleaf 的 badge——实色底 + 墨线描边（默认）、荧光笔划过（secondary）。
+ * 只改颜色与底色，形状、描边宽度沿用 .chip。
+ */
 .chip--ok {
-  color: var(--green);
-  border-color: var(--green);
+  color: color-mix(in srgb, var(--green) 82%, var(--text));
+  border-color: color-mix(in srgb, var(--green) 62%, var(--text));
+  background: color-mix(in srgb, var(--green) 18%, var(--panel-2));
 }
 
 .chip--warn {
-  color: var(--amber);
-  border-color: var(--amber);
+  color: color-mix(in srgb, var(--amber) 82%, var(--text));
+  border-color: color-mix(in srgb, var(--amber) 62%, var(--text));
+  background: color-mix(in srgb, var(--amber) 20%, var(--panel-2));
 }
 
 .chip--bad {
-  color: var(--red);
-  border-color: var(--red);
+  color: color-mix(in srgb, var(--red) 82%, var(--text));
+  border-color: color-mix(in srgb, var(--red) 62%, var(--text));
+  background: color-mix(in srgb, var(--red) 16%, var(--panel-2));
+}
+
+/* 已过期：褪成铅笔灰、虚线边；文字仍用次要色，保证小字号能看清 */
+.chip--past {
+  color: var(--text-dim);
+  border-color: color-mix(in srgb, var(--text-mute) 60%, transparent);
+  border-style: dashed;
+  background: transparent;
+}
+
+/* 已用完：一层半透明铅笔灰当荧光笔底，文字用墨色；深浅两个主题都能看清 */
+.chip--done {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--text-mute) 45%, transparent);
+  background: color-mix(in srgb, var(--text-mute) 22%, transparent);
 }
 
 .chip--mute {
@@ -275,93 +297,7 @@ tbody tr:hover {
   border-color: var(--text-mute);
 }
 
-/* ---------- 可领活动 ---------- */
-
-.campaigns {
-  display: flex;
-  flex-direction: column;
-}
-
-/* 有可领活动：墨线换成琥珀色，提示条放在列表最上面 */
-.card.is-live::before {
-  border-color: var(--amber);
-}
-
-.card.is-live {
-  box-shadow: 5px 6px 0 var(--ink-shadow-strong);
-}
-
-.campaigns-live {
-  margin-bottom: 10px;
-  padding: 9px 12px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text);
-  background: var(--btn-face);
-  border: 1.5px dashed var(--amber);
-  border-radius: var(--radius-sm);
-}
-
-.campaign-item {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 0;
-  border-bottom: 1.5px dashed var(--border);
-}
-
-.campaign-item:first-child {
-  padding-top: 0;
-}
-
-.campaign-item:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.campaign-item__main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.campaign-item__code {
-  font-family: var(--font-num);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.campaign-item__meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  color: var(--text-mute);
-}
-
-.campaign-item__side {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.campaign-item__link {
-  font-size: 12.5px;
-  color: var(--accent);
-  text-decoration: none;
-  border-bottom: 1.5px dashed currentColor;
-}
-
-.campaign-item__link:hover {
-  color: var(--amber);
-}
-
-/* 明细表里的小字：可用规则一行省略，完整内容在 title 里 */
+/* 明细表里的小字：可用时段一行省略，完整内容在 title 里 */
 .cell-name__rule {
   max-width: 260px;
   overflow: hidden;
@@ -371,6 +307,11 @@ tbody tr:hover {
   color: var(--text-mute);
 }
 
+/* 有效期至：完整时间不折行，列宽不够时让表格横向滚动 */
+.exp {
+  white-space: nowrap;
+}
+
 .exp--soon {
   color: var(--amber);
   font-weight: 700;
@@ -378,17 +319,6 @@ tbody tr:hover {
 
 .exp--past {
   color: var(--text-mute);
-}
-
-@media (max-width: 720px) {
-  .campaign-item {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .campaign-item__side {
-    margin-left: 0;
-  }
 }
 
 /* ---------- 双列区 ---------- */

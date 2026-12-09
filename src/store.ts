@@ -108,6 +108,13 @@ create table if not exists grant_used_delta (
 );
 `;
 
+function localDate(ms: number): string {
+  const date = new Date(ms);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 function toNumberOrNull(value: number | undefined): number | null {
   return value === undefined || !Number.isFinite(value) ? null : value;
 }
@@ -313,7 +320,7 @@ export class SnapshotStore {
     return row.total === null ? 0 : Number(row.total);
   }
 
-  /** 每个活动系列当前这组上游码首次被看到的时刻。 */
+  /** 每个批次（seriesCode）当前这组上游码首次被看到的时刻。 */
   campaignStateSince(): Array<{ seriesCode: string; sinceMs: number }> {
     const rows = this.db
       .prepare(
@@ -351,9 +358,14 @@ export class SnapshotStore {
     };
   }
 
+  /** 只保留最近 keepDays 天的观测；grant_obs 按「多久没再被上游返回」清，first_seen 因此不会被误删 */
   prune(keepDays = 400, now = Date.now()): void {
     const cutoff = now - keepDays * 86_400_000;
     this.db.prepare("delete from obs where at_ms < ?").run(cutoff);
+    this.db.prepare("delete from campaign_state where at_ms < ?").run(cutoff);
+    this.db.prepare("delete from grant_used_delta where at_ms < ?").run(cutoff);
+    this.db.prepare("delete from grant_obs where last_seen_ms < ?").run(cutoff);
+    this.db.prepare("delete from daily_usage where date < ?").run(localDate(cutoff));
   }
 
   close(): void {

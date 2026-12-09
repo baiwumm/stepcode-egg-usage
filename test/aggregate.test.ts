@@ -109,15 +109,15 @@ test("本地日期字符串不跳天", () => {
   assert.equal(localDateString(now), "2026-12-08");
 });
 
-test("明细可用优先、过期沉底，同组内晚到期的在前", () => {
+test("明细按批次编号倒序，不看可用与过期状态", () => {
   const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
   const parsed = parseGrants({
     status: 1,
     grants: [
-      { seriesCode: "early", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796176800" },
-      { seriesCode: "late", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796572799" },
+      // 编号大的先排，即使它已过期；编号小的即使仍可用也排在后面
+      { seriesCode: "2026-1218", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796176800" },
       {
-        seriesCode: "usable",
+        seriesCode: "2026-1217",
         name: "",
         creditTotal: "100",
         creditUsed: "10",
@@ -125,55 +125,70 @@ test("明细可用优先、过期沉底，同组内晚到期的在前", () => {
         expireAt: "1796800000",
         usableNow: true,
       },
+      { seriesCode: "2026-1216", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796572799" },
     ],
   });
   const rows = buildGrantRows(parsed.grants, new Map(), now);
   assert.deepEqual(
     rows.map((row) => row.seriesCode),
-    ["usable", "late", "early"],
+    ["2026-1218", "2026-1217", "2026-1216"],
   );
 
-  // 到期时间相同时，剩余多的排前面（部分用过的那笔更值得先看到）
+  // 编号也相同时，剩余多的排前面
   const tie = parseGrants({
     status: 1,
     grants: [
-      { seriesCode: "a", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796572799" },
-      { seriesCode: "b", name: "", creditTotal: "100", creditUsed: "40", creditResidual: "60", expireAt: "1796572799" },
+      { seriesCode: "2026-1208", name: "", creditTotal: "100", creditUsed: "100", expireAt: "1796572799" },
+      { seriesCode: "2026-1217", name: "", creditTotal: "100", creditUsed: "40", creditResidual: "60", expireAt: "1796572799" },
+      { seriesCode: "2026-1218", name: "", creditTotal: "100", creditUsed: "90", creditResidual: "10", expireAt: "1796572799" },
     ],
   });
   const tieRows = buildGrantRows(tie.grants, new Map(), now);
   assert.deepEqual(
     tieRows.map((row) => row.seriesCode),
-    ["b", "a"],
+    ["2026-1218", "2026-1217", "2026-1208"],
+  );
+
+  // 编号也相同时，剩余多的排前面
+  const sameCode = parseGrants({
+    status: 1,
+    grants: [
+      { seriesCode: "2026-1218", name: "", creditTotal: "100", creditUsed: "90", creditResidual: "10", expireAt: "1796572799" },
+      { seriesCode: "2026-1218", name: "", creditTotal: "200", creditUsed: "100", creditResidual: "100", expireAt: "1796572799" },
+    ],
+  });
+  assert.deepEqual(
+    buildGrantRows(sameCode.grants, new Map(), now).map((row) => row.creditResidual),
+    [100, 10],
   );
 });
 
-test("未过期的额度晚到期的在前（近似新领取在前）", () => {
+test("同一批次内晚到期的在前", () => {
   const now = new Date(2026, 11, 9, 12, 0, 0).getTime();
   const day = 86_400_000;
   const parsed = parseGrants({
     status: 1,
     grants: [
-      { seriesCode: "far", name: "", creditTotal: "100", expireAt: (now + 9 * day) / 1000 },
-      { seriesCode: "soon", name: "", creditTotal: "100", expireAt: (now + 3 * day) / 1000 },
-      { seriesCode: "mid", name: "", creditTotal: "100", expireAt: (now + 6 * day) / 1000 },
+      { seriesCode: "2026-1218", name: "", creditTotal: "100", expireAt: (now + 3 * day) / 1000 },
+      { seriesCode: "2026-1218", name: "", creditTotal: "200", expireAt: (now + 9 * day) / 1000 },
+      { seriesCode: "2026-1218", name: "", creditTotal: "150", expireAt: (now + 6 * day) / 1000 },
     ],
   });
   const rows = buildGrantRows(parsed.grants, new Map(), now);
   assert.deepEqual(
-    rows.map((row) => row.seriesCode),
-    ["far", "mid", "soon"],
+    rows.map((row) => row.creditTotal),
+    [200, 150, 100],
   );
 });
 
-test("grant 行按可用优先排序，过期排最后", () => {
+test("明细按编号倒序，同编号内晚到期的在前", () => {
   const grants = parseGrants(read("grants.json"));
   const firstSeen = new Map(grants.grants.map((grant, index) => [grant.key, { firstSeenMs: 1000 + index }]));
   const rows = buildGrantRows(grants.grants, firstSeen, 1765180800000);
   assert.equal(rows.length, 3);
-  assert.equal(rows[rows.length - 1]?.expired, true);
-  assert.equal(rows[0]?.usableNow, true);
-  // 未过期的按到期时间倒序：排在首位的是最晚到期的那笔（fixture 里第二笔），带上了自己的首次观测时间
+  // 旧批次 campaign-2025-old 编号最小，排最后
+  assert.equal(rows[rows.length - 1]?.seriesCode, "campaign-2025-old");
+  // 同一批次 campaign-2026-11 两笔：晚到期的在前（第二笔），带上了自己的首次观测时间
   assert.equal(rows[0]?.creditResidual, 699999.5);
   assert.equal(rows[0]?.firstSeenMs, 1001);
 });

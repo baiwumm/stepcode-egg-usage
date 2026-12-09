@@ -87,6 +87,21 @@ test("裁剪保留最近窗口", (t) => {
   assert.equal(db.meta().firstObservedAtMs, now - 500 * 86_400_000);
 });
 
+test("裁剪同时清理活动状态行", (t) => {
+  const db = store(t);
+  const now = 10 * 86_400_000;
+  const activity = { seriesCode: "2026-1219", activityType: 1, state: 6, waitReason: 0, ineligibleReason: 0, pageTemplates: [] };
+  db.record({ atMs: now - 500 * 86_400_000, pools: {}, grants: [], daily: [], campaigns: [activity], campaignsAvailable: false });
+  // 状态变了才写新行：第二笔必须换一个 state，否则 store 认为没变化
+  db.record({ atMs: now, pools: {}, grants: [], daily: [], campaigns: [{ ...activity, state: 1 }], campaignsAvailable: true });
+  db.prune(400, now);
+  const rows = db["db"].prepare("select at_ms from campaign_state order by at_ms").all() as Array<Record<string, number>>;
+  assert.deepEqual(
+    rows.map((row) => row.at_ms),
+    [now],
+  );
+});
+
 test("daily_usage 按日期 upsert，不重复累加", (t) => {
   const db = store(t);
   db.record({ atMs: 1_000, pools: {}, grants: [], daily: [{ date: "2026-12-08", calls: 3, credit: 30 }] });

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DashboardConfig } from "./config.ts";
 import { publicConfig } from "./config.ts";
@@ -48,7 +48,8 @@ function sendText(response: ServerResponse, status: number, text: string): void 
 async function serveStatic(response: ServerResponse, pathname: string): Promise<void> {
   const relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname.replace(/^\/+/, ""));
   const target = resolve(join(PUBLIC_DIR, normalize(relative)));
-  if (!target.startsWith(PUBLIC_DIR)) {
+  // 比到分隔符：只比前缀会把 public-evil/ 这类兄弟目录也放进来
+  if (!target.startsWith(`${PUBLIC_DIR}${sep}`)) {
     sendText(response, 403, "Forbidden");
     return;
   }

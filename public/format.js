@@ -39,6 +39,16 @@
     )}`;
   }
 
+  /** 带秒的完整时间：2026-12-06 23:59:59 */
+  function dateTimeSeconds(ms) {
+    if (!ms) return "—";
+    const date = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
+      date.getMinutes(),
+    )}:${pad(date.getSeconds())}`;
+  }
+
   function time(ms) {
     if (!ms) return "—";
     const date = new Date(ms);
@@ -98,6 +108,7 @@
     count,
     pct,
     dateTime,
+    dateTimeSeconds,
     time,
     monthDay,
     dateOnly,

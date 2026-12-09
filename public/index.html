@@ -31,7 +31,7 @@
             </svg>
           </div>
           <div>
-            <div class="brand__title">StepCode 活动额度</div>
+            <h1 class="brand__title">StepCode 活动额度</h1>
             <div class="brand__sub">本地只读 · 只统计活动发放的额度</div>
           </div>
         </div>
@@ -75,32 +75,23 @@
         </div>
       </section>
 
-      <section class="section" aria-label="可领活动">
-        <div class="section__head">
-          <h2 class="section__title">可领活动</h2>
-          <span class="section__hint" id="campaigns-hint"></span>
-        </div>
-        <article class="card panel" id="campaigns-card">
-          <div class="campaigns" id="campaigns-list"></div>
-        </article>
-      </section>
-
       <section class="section" aria-label="活动额度明细">
         <div class="section__head">
           <h2 class="section__title">活动额度明细</h2>
+          <span class="section__hint" id="grants-hint"></span>
         </div>
         <article class="card table-card">
           <div class="table-wrap">
             <table id="grants-table">
               <thead>
                 <tr>
-                  <th scope="col">活动</th>
+                  <th scope="col" title="上游返回的批次编号（seriesCode），形似日期但不是日期，也不是领取时间">批次编号</th>
                   <th scope="col" class="num">总额</th>
                   <th scope="col" class="num">已用</th>
                   <th scope="col" class="num">剩余</th>
-                  <th scope="col">到期</th>
-                  <th scope="col" title="由剩余量、到期时间和上游 usableNow 推出；「上游状态」是接口原始数字码">状态</th>
-                  <th scope="col" title="看板第一次看到这笔额度的时间。写『启用前已有』的，在看板启用前就存在，实际领取时间更早；上游没有领取时间字段">看板首次看到</th>
+                  <th scope="col" title="上游返回的到期时间（expireAt），精确到秒">有效期至</th>
+                  <th scope="col" title="由剩余量、到期时间和上游 usableNow 推出；活动轮次行没有对应额度，显示「未领取」。上游原始状态码在悬停提示里">状态</th>
+                  <th scope="col" title="上游不返回领取时间：这里显示看板第一次看到这笔额度的时刻（近似值，看板没跑就记不到）；看板启用前就有的显示 --">领取时间</th>
                 </tr>
               </thead>
               <tbody id="grants-body"></tbody>
@@ -145,7 +136,7 @@
         <article class="card panel">
           <div class="panel__head">
             <h2 class="panel__title">额度出现记录</h2>
-            <span class="panel__hint" id="timeline-hint">看板首次看到每笔额度的时刻，不是领取时间</span>
+            <span class="panel__hint" id="timeline-hint">和明细的「领取时间」是同一个值：看板首次看到每笔额度的时刻</span>
           </div>
           <div class="timeline" id="timeline"></div>
         </article>

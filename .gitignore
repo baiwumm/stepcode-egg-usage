@@ -4,3 +4,6 @@ data/
 *.db-journal
 *.log
 !test/fixtures/*.log
+
+# 本地临时脚本（演示数据等）
+.freebuff/
