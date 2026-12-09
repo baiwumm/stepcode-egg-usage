@@ -398,7 +398,7 @@ export interface GrantBatch {
 }
 
 /**
- * 领取批次：同一 expireAt 的多笔归为一批。上游没有「领取时间」字段，批次只按到期归并，
+ * 到期批次：同一 expireAt 的多笔归为一批。上游没有「领取时间」字段，批次只按到期归并，
  * 不改变逐笔口径，也不假装能还原单笔领取时刻。
  */
 export function buildGrantBatches(

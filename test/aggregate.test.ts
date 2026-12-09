@@ -356,7 +356,7 @@ test("活动列表：可领标记、领取入口与页模板被解析，空字�
   assert.throws(() => parseCampaigns(null), ShapeError);
 });
 
-test("领取批次：同一到期时间的多笔归批，未过期批次排前面", () => {
+test("到期批次：同一到期时间的多笔归批，未过期批次排前面", () => {
   const parsed = parseGrants(read("real-grants.json"));
   const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
   const batches = buildGrantBatches(parsed.grants, new Map(), now);

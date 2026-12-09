@@ -321,7 +321,7 @@
       .join("");
   }
 
-  /** 领取批次：同一到期时间的多笔归一批，用来解释「不是所有额度都同一天过期」 */
+  /** 到期批次：同一到期时间的多笔归一批，用来解释「不是所有额度都同一天过期」 */
   function renderBatches(data) {
     const batches = data.grantBatches || [];
     $("batches-hint").textContent = batches.length

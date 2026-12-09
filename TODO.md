@@ -659,8 +659,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## D2. 「领取批次」改名「到期批次」
 
-- [ ] D2 已完成
-- 待确认：等操作者决策，未动手。
+- [x] D2 已完成（操作者 2026-12-09 问答确认）
 
 - **冲突**：`AGENTS.md` 第 7 条用的是「领取批次」。归并的依据是到期时间，上游没有领取时间，这个名字会让人以为它们是一起领的。
 - **改法**：只改文案，逻辑和变量名（`grantBatches`、`GrantBatch`、`buildGrantBatches`）不动。要改的位置：`public/index.html` 的标题「领取批次」；`public/app.js` 里 `renderBatches` 上方的注释；README 三处；`AGENTS.md` 第 7 条一处；两个测试文件里带「领取批次」的用例名。

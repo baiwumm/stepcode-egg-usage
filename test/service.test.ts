@@ -87,7 +87,7 @@ test("接口 401 时重读密钥重签一次并重试成功", async (t) => {
   assert.equal(calls.length, 8);
 });
 
-test("活动列表与领取批次：状态码原样透传，批次按到期归并", async (t) => {
+test("活动列表与到期批次：状态码原样透传，批次按到期归并", async (t) => {
   const env = makeEnv(t);
   const fetchImpl: typeof fetch = async (input) => {
     const url = urlOf(input);
