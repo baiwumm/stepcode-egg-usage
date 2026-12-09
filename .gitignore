@@ -3,3 +3,4 @@ data/
 *.db
 *.db-journal
 *.log
+!test/fixtures/*.log

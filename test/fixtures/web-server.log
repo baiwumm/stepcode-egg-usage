@@ -1,0 +1,15 @@
+--- 2026-12-01T05:39:07.944Z starting C:\Program Files\StepCode\resources\server\node_modules\@step-harness\web\dist\server.js on http://127.0.0.1:14842 (node: C:\Program Files\StepCode\StepCode.exe as node) ---
+  Step Code Web ready  1.0.0
+  Local:    http://127.0.0.1:14842/#token=<redacted>
+  Token:    <redacted>
+[memory] heap=20MB/25MB rss=137MB external=12MB sessions=0 uptime=15m
+--- web server exited (code null, signal SIGTERM) ---
+
+--- 2026-12-02T02:34:59.768Z starting C:\Program Files\StepCode\resources\server\node_modules\@step-harness\web\dist\server.js on http://127.0.0.1:2754 (node: C:\Program Files\StepCode\StepCode.exe as node) ---
+  Local:    http://127.0.0.1:2754/#token=<redacted>
+--- web server exited (code null, signal SIGTERM) ---
+
+--- 2026-12-02T07:40:29.888Z starting C:\Program Files\StepCode\resources\server\node_modules\@step-harness\web\dist\server.js on http://127.0.0.1:8089 (node: C:\Program Files\StepCode\StepCode.exe as node) ---
+  Local:    http://127.0.0.1:8089/#token=<redacted>
+(node:43404) MaxListenersExceededWarning: Possible EventEmitter memory leak detected.
+--- web server exited (code null, signal SIGTERM) ---
