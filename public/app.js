@@ -203,7 +203,7 @@
             : "";
           return `<div class="campaign-item">
         <div class="campaign-item__main">
-          <span class="campaign-item__code">${Fmt.escapeHtml(activity.seriesCode)}</span>
+          <span class="campaign-item__code" title="活动系列编号，形似日期但不是日期">${seriesLabel(activity.seriesCode)}</span>
           <span class="campaign-item__meta">${chips}</span>
         </div>
         <div class="campaign-item__side">${link}${templates}</div>
@@ -290,6 +290,11 @@
     return `<span class="chip ${item.tone}">${item.text}</span>${upstream}`;
   }
 
+  /** 系列编号（如 2026-1202）形似日期但只是上游的活动 ID；加「活动」前缀消除歧义 */
+  function seriesLabel(seriesCode) {
+    return `活动 ${Fmt.escapeHtml(seriesCode)}`;
+  }
+
   /** 到期单元格：已过期变灰，3 天内到期标黄，相对天数始终显示 */
   function expiryCell(grant) {
     if (!grant.expireAtMs) return "—";
@@ -317,7 +322,7 @@
         <td>
           <div class="cell-name">
             <span class="cell-name__title">${Fmt.escapeHtml(grant.name)}</span>
-            ${grant.seriesCode !== grant.name ? `<span class="cell-name__sub">${Fmt.escapeHtml(grant.seriesCode)}</span>` : ""}
+            ${grant.seriesCode !== grant.name ? `<span class="cell-name__sub">${seriesLabel(grant.seriesCode)}</span>` : ""}
             ${
               grant.usageRuleDesc
                 ? `<span class="cell-name__rule" title="${Fmt.escapeHtml(grant.usageRuleDesc)}">${Fmt.escapeHtml(grant.usageRuleDesc)}</span>`
@@ -428,14 +433,14 @@
           <span class="tl-item__amount">+${Fmt.credits(event.creditTotal)}</span>
         </div>
         <div class="tl-item__name">${Fmt.escapeHtml(event.name)}</div>
-        <div class="tl-item__sub">${when} · ${expiryText(event.expireAtMs)}</div>
+        <div class="tl-item__sub">${seriesLabel(event.seriesCode)} · ${when} · ${expiryText(event.expireAtMs)}</div>
       </div>`;
     });
 
     // 看板启用前就存在的归成一张卡：它们的「首次观测」只是启动时刻，逐条列会被读成一次领取
     if (preExisting.length > 0) {
       const total = preExisting.reduce((sum, event) => sum + event.creditTotal, 0);
-      const codes = preExisting.map((event) => event.seriesCode).join(", ");
+      const codes = preExisting.map((event) => seriesLabel(event.seriesCode)).join("、");
       cards.push(`<div class="tl-item" title="${Fmt.escapeHtml(codes)}">
         <div class="tl-item__top">
           <span class="tl-item__amount">共 ${Fmt.compact(total)}</span>

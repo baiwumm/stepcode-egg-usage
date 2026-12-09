@@ -109,7 +109,7 @@ test("本地日期字符串不跳天", () => {
   assert.equal(localDateString(now), "2026-12-08");
 });
 
-test("明细可用优先、过期沉底，未过期快到期的在前", () => {
+test("明细可用优先、过期沉底，同组内晚到期的在前", () => {
   const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
   const parsed = parseGrants({
     status: 1,
@@ -130,7 +130,7 @@ test("明细可用优先、过期沉底，未过期快到期的在前", () => {
   const rows = buildGrantRows(parsed.grants, new Map(), now);
   assert.deepEqual(
     rows.map((row) => row.seriesCode),
-    ["usable", "early", "late"],
+    ["usable", "late", "early"],
   );
 
   // 到期时间相同时，剩余多的排前面（部分用过的那笔更值得先看到）
@@ -148,7 +148,7 @@ test("明细可用优先、过期沉底，未过期快到期的在前", () => {
   );
 });
 
-test("未过期的额度快到期的在前", () => {
+test("未过期的额度晚到期的在前（近似新领取在前）", () => {
   const now = new Date(2026, 11, 9, 12, 0, 0).getTime();
   const day = 86_400_000;
   const parsed = parseGrants({
@@ -162,7 +162,7 @@ test("未过期的额度快到期的在前", () => {
   const rows = buildGrantRows(parsed.grants, new Map(), now);
   assert.deepEqual(
     rows.map((row) => row.seriesCode),
-    ["soon", "mid", "far"],
+    ["far", "mid", "soon"],
   );
 });
 
@@ -173,9 +173,9 @@ test("grant 行按可用优先排序，过期排最后", () => {
   assert.equal(rows.length, 3);
   assert.equal(rows[rows.length - 1]?.expired, true);
   assert.equal(rows[0]?.usableNow, true);
-  // 未过期的按到期时间升序：排在首位的是最先到期的那笔（fixture 里第一笔），带上了自己的首次观测时间
-  assert.equal(rows[0]?.creditResidual, 600000);
-  assert.equal(rows[0]?.firstSeenMs, 1000);
+  // 未过期的按到期时间倒序：排在首位的是最晚到期的那笔（fixture 里第二笔），带上了自己的首次观测时间
+  assert.equal(rows[0]?.creditResidual, 699999.5);
+  assert.equal(rows[0]?.firstSeenMs, 1001);
 });
 
 test("首次观测不晚于看板首次落库的额度标为启用前已有", () => {
