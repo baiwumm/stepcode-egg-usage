@@ -1,7 +1,6 @@
 /* 数字与时间格式化：所有展示层格式只在这里定义一次 */
 (function () {
   const creditFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
-  const yuanFormat = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const intFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 
   function credits(value) {
@@ -76,22 +75,6 @@
     return diff > 0 ? `${diff} 天后` : `已过期 ${Math.abs(diff)} 天`;
   }
 
-  function relativeFromNow(ms, now) {
-    if (!ms) return "—";
-    const diff = (now ?? Date.now()) - ms;
-    const minute = 60_000;
-    if (diff < minute) return "刚刚";
-    if (diff < 60 * minute) return `${Math.round(diff / minute)} 分钟前`;
-    if (diff < 24 * 60 * minute) return `${Math.round(diff / (60 * minute))} 小时前`;
-    return `${Math.round(diff / (24 * 60 * minute))} 天前`;
-  }
-
-  function yuan(cents) {
-    if (cents === null || cents === undefined || !Number.isFinite(cents)) return "—";
-    // 金额固定两位小数：0 显示为 ¥0.00，与 StepCode 用量面板一致
-    return "¥" + yuanFormat.format(cents / 100);
-  }
-
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (char) => {
       switch (char) {
@@ -119,8 +102,6 @@
     monthDay,
     dateOnly,
     relativeDays,
-    relativeFromNow,
-    yuan,
     escapeHtml,
   };
 })();

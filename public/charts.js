@@ -1,4 +1,4 @@
-/* 手绘 SVG 图表：柱状图 + 面积图，带 hover 提示，无第三方依赖。
+/* 手绘 SVG 图表：面积图，带 hover 提示，无第三方依赖。
  * 线条由固定种子的抖动生成（同一份数据每次画出来一样），填充为平涂。 */
 (function () {
   const W = 720;
@@ -47,26 +47,6 @@
       }
     }
     return out.join(" ");
-  }
-
-  /** 柱：四角与边中点都轻轻偏一点，像随手画出的方块。 */
-  function roughBarPath(x, y, width, height, seed) {
-    const top = y + jitter(seed + 1, 0.8);
-    const bottom = y + height + jitter(seed + 2, 0.5);
-    const left = x + jitter(seed + 3, 0.6);
-    const right = x + width + jitter(seed + 4, 0.6);
-    const midY = (top + bottom) / 2;
-    const point = (px, py) => `${px.toFixed(1)},${py.toFixed(1)}`;
-    return [
-      `M${point(left, bottom)}`,
-      `L${point(left + jitter(seed + 5, 0.5), midY)}`,
-      `L${point(left, top)}`,
-      `L${point((left + right) / 2, top + jitter(seed + 6, 0.6))}`,
-      `L${point(right, top)}`,
-      `L${point(right + jitter(seed + 7, 0.5), midY)}`,
-      `L${point(right, bottom)}`,
-      "Z",
-    ].join(" ");
   }
 
   /* ---------- 提示 ---------- */
@@ -136,26 +116,6 @@
     }
   }
 
-  function xLabels(svg, labels, slots) {
-    const innerW = W - PAD.left - PAD.right;
-    const step = Math.max(1, Math.round(slots.length / Math.min(6, Math.max(2, Math.floor(innerW / 92)))));
-    labels.forEach((label, index) => {
-      if (index !== labels.length - 1 && index % step !== 0) return;
-      const x = PAD.left + (innerW * (index + 0.5)) / labels.length;
-      const text = el("text", {
-        x,
-        y: H - 8,
-        "text-anchor": "middle",
-        "font-size": "10",
-        fill: "currentColor",
-        "fill-opacity": "0.5",
-        "font-family": "ui-monospace, monospace",
-      });
-      text.textContent = label;
-      svg.appendChild(text);
-    });
-  }
-
   function baseSvg(container) {
     container.innerHTML = "";
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
@@ -169,69 +129,6 @@
     box.className = "chart__empty";
     box.textContent = message;
     container.appendChild(box);
-  }
-
-  function tipHtml(point, value, options, format) {
-    return (
-      `<b>${point.label}</b><br/>消耗 <b>${options.tipFormat ? options.tipFormat(value) : format(value)}</b>` +
-      (point.sub ? `<br/><span style="color:var(--text-mute)">${point.sub}</span>` : "")
-    );
-  }
-
-  /* ---------- 柱状图：每日消耗 ---------- */
-
-  function bar(container, options) {
-    const points = options.points || [];
-    const svg = baseSvg(container);
-    if (points.length === 0) {
-      emptyState(container, options.emptyText || "还没有数据");
-      return;
-    }
-    const format = options.yFormat || ((value) => String(Math.round(value)));
-    const max = niceMax(Math.max(...points.map((point) => point.value || 0)) * 1.05);
-    yAxis(svg, max, format);
-    xLabels(
-      svg,
-      points.map((point) => point.label),
-      points,
-    );
-
-    const color = options.colorFrom || "var(--accent)";
-    const innerW = W - PAD.left - PAD.right;
-    const innerH = H - PAD.top - PAD.bottom;
-    const slot = innerW / points.length;
-    const barW = Math.max(2, Math.min(26, slot * 0.62));
-    const outline = points.length <= 16;
-
-    points.forEach((point, index) => {
-      const value = Math.max(0, point.value || 0);
-      const height = max > 0 ? (value / max) * innerH : 0;
-      const x = PAD.left + slot * index + (slot - barW) / 2;
-      const y = PAD.top + innerH - height;
-      if (height > 0.5) {
-        const path = roughBarPath(x, y, barW, Math.max(1.5, height), index * 37 + 5);
-        svg.appendChild(
-          el("path", {
-            d: path,
-            fill: color,
-            "fill-opacity": "0.8",
-            ...(outline ? { stroke: "currentColor", "stroke-width": "1.2", "stroke-opacity": "0.75" } : {}),
-          }),
-        );
-      }
-      const hit = el("rect", {
-        x: PAD.left + slot * index,
-        y: PAD.top,
-        width: slot,
-        height: innerH,
-        fill: "transparent",
-      });
-      hit.style.cursor = "crosshair";
-      hit.addEventListener("mouseenter", (event) => showTip(tipHtml(point, value, options, format), event));
-      hit.addEventListener("mousemove", (event) => showTip(tipHtml(point, value, options, format), event));
-      hit.addEventListener("mouseleave", hideTip);
-      svg.appendChild(hit);
-    });
   }
 
   /* ---------- 面积图：剩余额度走势 ---------- */
@@ -355,5 +252,5 @@
     svg.appendChild(overlay);
   }
 
-  window.Charts = { bar, area };
+  window.Charts = { area };
 })();
