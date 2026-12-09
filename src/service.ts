@@ -254,8 +254,9 @@ export class StepCodeService {
     });
     const [plan, grants, campaigns] = await Promise.allSettled([
       client.getJson("planUsage", fresh ? { fresh: "1" } : undefined),
-      client.getJson("grants"),
-      client.getJson("campaigns"),
+      // 手动刷新时三个接口都绕过上游缓存：刚领完活动点刷新就要看到新额度
+      client.getJson("grants", fresh ? { fresh: "1" } : undefined),
+      client.getJson("campaigns", fresh ? { fresh: "1" } : undefined),
     ]);
     const authFailed = [plan, grants, campaigns].some(
       (result) => result.status === "rejected" && result.reason instanceof StepCodeAuthError,

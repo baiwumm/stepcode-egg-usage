@@ -66,7 +66,7 @@ test("接口 401 时重读密钥重签一次并重试成功", async (t) => {
   let probes = 0;
   const fetchImpl: typeof fetch = async (input) => {
     const url = urlOf(input);
-    calls.push(url.pathname);
+    calls.push(`${url.pathname}${url.search}`);
     if (isProbe(url)) {
       probes += 1;
       return new Response("{}", { status: 404 });
@@ -83,6 +83,12 @@ test("接口 401 时重读密钥重签一次并重试成功", async (t) => {
   assert.equal(state.connection.port, PORT);
   assert.equal(state.connection.reauth, true);
   assert.equal(state.grants.length, 14);
+  // 手动刷新（fresh=true）时三个接口都带 fresh=1
+  const freshCalls = calls.filter((call) => call.includes("fresh=1"));
+  assert.equal(freshCalls.length, 6);
+  for (const path of ["/api/v1/account/plan/usage", "/api/v1/credit-campaigns/grants", "/api/v1/credit-campaigns"]) {
+    assert.equal(calls.filter((call) => call.startsWith(`${path}?fresh=1`)).length, 2);
+  }
   // 第一次：探活 + 三个 401；重签后：探活 + 三个 200
   assert.equal(calls.length, 8);
 });
