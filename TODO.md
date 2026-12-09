@@ -374,7 +374,7 @@ export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
 
 ## A5. 回到页面时带 `fresh=1` 刷新
 
-- [ ] A5 已完成
+- [x] A5 已完成
 
 **问题**
 

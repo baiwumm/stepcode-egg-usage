@@ -4,6 +4,7 @@
   const Fmt = window.Fmt;
   const Charts = window.Charts;
   const POLL_MS = 45_000;
+  const FRESH_MIN_GAP_MS = 60_000;
   const state = { data: null, busy: false };
 
   const $ = (id) => document.getElementById(id);
@@ -435,10 +436,19 @@
     $("theme").addEventListener("click", () => {
       setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
-    $("refresh").addEventListener("click", () => void load(true));
-    window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
-      if (!localStorage.getItem("scu.theme")) initTheme();
+    // 手动刷新、回到页面才带 fresh=1；回到页面 60 秒内至多一次，避免来回切标签页时反复打上游
+    let lastFreshAt = 0;
+    const refreshOnReturn = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastFreshAt < FRESH_MIN_GAP_MS) return;
+      lastFreshAt = Date.now();
+      void load(true);
+    };
+    $("refresh").addEventListener("click", () => {
+      lastFreshAt = Date.now();
+      void load(true);
     });
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    window.addEventListener("focus", refreshOnReturn);
     void load(false);
     setInterval(() => void load(false), POLL_MS);
   }
