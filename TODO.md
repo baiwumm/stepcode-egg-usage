@@ -533,7 +533,7 @@ export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
 
 ## B2. 显示上游时间，时钟偏差过大时提示
 
-- [ ] B2 已完成
+- [x] B2 已完成
 
 **问题**
 

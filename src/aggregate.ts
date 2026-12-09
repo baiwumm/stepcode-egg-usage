@@ -456,6 +456,12 @@ export function daysOfSupply(remaining: number | undefined, dailyBurn: number): 
   return remaining / dailyBurn;
 }
 
+/** 本机时钟与响应里 serverTime 的差（毫秒，正数表示本机快）。serverTime 是秒级时间戳，1 秒内的差属正常。 */
+export function clockSkewMs(serverTimeMs: number | undefined, now: number): number | undefined {
+  if (serverTimeMs === undefined) return undefined;
+  return now - serverTimeMs;
+}
+
 /** 各池剩余合计：只用于顶部小字，口径必须标注「各池独立」。 */
 export function combinedRemaining(pools: PoolView[]): number | undefined {
   const values = pools.map((pool) => pool.remaining).filter((value): value is number => value !== undefined);

@@ -20,6 +20,7 @@ import {
   buildUsageStats,
   buildWindows,
   campaignTotals,
+  clockSkewMs,
   combinedRemaining,
   daysOfSupply,
   fillDays,
@@ -107,6 +108,10 @@ export interface DashboardState {
     refreshIntervalMs: number;
     observationCount: number;
     firstObservedAtMs?: number;
+    /** 本次 grants 响应里的 serverTime（只在请求成功时带出） */
+    upstreamTimeMs?: number;
+    /** 本机时钟与 upstreamTimeMs 的差（毫秒，正数表示本机快） */
+    clockSkewMs?: number;
     readOnlyPaths: string[];
   };
 }
@@ -319,6 +324,7 @@ export class StepCodeService {
     let grants = this.lastGrants;
     let campaigns = this.lastCampaigns;
     let planStatus = this.lastPlan?.status ?? "unknown";
+    let grantsFresh = false;
 
     if (planSettled.status === "fulfilled") {
       try {
@@ -336,6 +342,7 @@ export class StepCodeService {
     if (grantsSettled.status === "fulfilled") {
       try {
         grants = parseGrants(grantsSettled.value);
+        grantsFresh = true;
       } catch (error) {
         failures.push((error as Error).message);
       }
@@ -414,6 +421,8 @@ export class StepCodeService {
     const refreshedFirstSeen = this.store.firstSeenMap();
     const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now, this.store.meta().firstObservedAtMs);
     const sinceBySeries = new Map(this.store.campaignStateSince().map((row) => [row.seriesCode, row.sinceMs]));
+    // 只有本次请求成功拿到的新响应才能拿来比时间；沿用的旧数据不能说明上游现在的时钟
+    const serverTimeMs = grantsFresh ? grants?.serverTimeMs : undefined;
     const burn = buildBurn(dashboard?.usage.days ?? [], now);
     const campaignDaysLeft = daysOfSupply(campaign?.residual, burn.avg7);
     const combined = combinedRemaining(pools);
@@ -479,6 +488,9 @@ export class StepCodeService {
         observationCount: this.store.meta().observationCount,
         ...(this.store.meta().firstObservedAtMs !== undefined
           ? { firstObservedAtMs: this.store.meta().firstObservedAtMs }
+          : {}),
+        ...(serverTimeMs !== undefined
+          ? { upstreamTimeMs: serverTimeMs, clockSkewMs: clockSkewMs(serverTimeMs, now) }
           : {}),
         readOnlyPaths: [
           "/api/v1/account/plan/usage",

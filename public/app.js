@@ -5,6 +5,7 @@
   const Charts = window.Charts;
   const POLL_MS = 45_000;
   const FRESH_MIN_GAP_MS = 60_000;
+  const CLOCK_SKEW_WARN_MS = 5 * 60_000;
   const state = { data: null, busy: false };
 
   const $ = (id) => document.getElementById(id);
@@ -105,6 +106,12 @@
       renderBanner({ tone: "warn", title: "部分数据刷新失败", text: data.error.message });
     } else if (data.stale) {
       renderBanner({ tone: "warn", title: "刷新失败，下面显示的是上一次成功的数据", text: data.error?.message || "" });
+    } else if (Math.abs(data.meta?.clockSkewMs ?? 0) > CLOCK_SKEW_WARN_MS) {
+      renderBanner({
+        tone: "warn",
+        title: "本机时间与上游返回的时间相差较大，到期判断可能不准",
+        text: `相差 ${Math.round(Math.abs(data.meta.clockSkewMs) / 60_000)} 分钟，可能是本机时钟不准，也可能是上游数据过期`,
+      });
     } else {
       renderBanner(null);
     }
@@ -425,6 +432,7 @@
     if (meta.refreshIntervalMs) parts.push(`自动刷新 ${Math.round(meta.refreshIntervalMs / 1000)}s`);
     if (meta.observationCount) parts.push(`快照 ${meta.observationCount} 条`);
     if (meta.firstObservedAtMs) parts.push(`自 ${Fmt.dateOnly(meta.firstObservedAtMs)} 起`);
+    if (meta.upstreamTimeMs) parts.push(`上游时间 ${Fmt.time(meta.upstreamTimeMs)}`);
     if (data.connection?.port) parts.push(`本地端口 ${data.connection.port}`);
     $("foot-meta").textContent = parts.join(" · ");
   }

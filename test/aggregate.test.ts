@@ -12,6 +12,7 @@ import {
   buildUsageStats,
   buildWindows,
   campaignTotals,
+  clockSkewMs,
   combinedRemaining,
   daysOfSupply,
   fillDays,
@@ -421,4 +422,10 @@ test("批次带上现在能用的剩余", () => {
   const [batch] = buildGrantBatches(parsed.grants, new Map(), now);
   assert.equal(batch?.remaining, 100);
   assert.equal(batch?.usableResidual, 60);
+});
+
+test("时钟偏差：正数表示本机快", () => {
+  assert.equal(clockSkewMs(1000, 1000), 0);
+  assert.equal(clockSkewMs(undefined, 1000), undefined);
+  assert.equal(clockSkewMs(1000, 310_000), 309_000);
 });
