@@ -101,6 +101,8 @@ export interface DashboardState {
   };
   /** 按近 7 日均耗估算的活动额度可用天数（估算值，不参与额度口径） */
   campaignDaysLeft?: number;
+  /** campaignDaysLeft 的口径：campaign = 活动额度自身消耗；all = 窗口内活动额度无消耗时回退的全部额度总消耗 */
+  campaignDaysBasis?: "campaign" | "all";
   appearances: AppearanceEvent[];
   remainingHistory: HistoryPoint[];
   meta: {
@@ -427,7 +429,11 @@ export class StepCodeService {
     // 只有本次请求成功拿到的新响应才能拿来比时间；沿用的旧数据不能说明上游现在的时钟
     const serverTimeMs = grantsFresh ? grants?.serverTimeMs : undefined;
     const burn = buildBurn(dashboard?.usage.days ?? [], now);
-    const campaignDaysLeft = daysOfSupply(campaign?.residual, burn.avg7);
+    // 「还能用几天」优先用活动额度自身的消耗速度；窗口内活动额度没有消耗时回退为全部额度总消耗
+    const campaignDelta7 = this.store.campaignUsedDelta(7, now);
+    const campaignAvg = campaignDelta7 / 7;
+    const campaignDaysBasis: "campaign" | "all" = campaignAvg > 0 ? "campaign" : "all";
+    const campaignDaysLeft = daysOfSupply(campaign?.residual, campaignAvg > 0 ? campaignAvg : burn.avg7);
     const combined = combinedRemaining(pools);
     const degradedPlan =
       planStatus === "expired" || planStatus === "unavailable" || planStatus === "transient";
@@ -471,7 +477,7 @@ export class StepCodeService {
         })),
         ...(this.store.lastAvailableAtMs() !== undefined ? { lastAvailableAtMs: this.store.lastAvailableAtMs() } : {}),
       },
-      ...(campaignDaysLeft !== undefined ? { campaignDaysLeft } : {}),
+      ...(campaignDaysLeft !== undefined ? { campaignDaysLeft, campaignDaysBasis } : {}),
       grantsMeta: {
         upstreamStatus: grants?.upstreamStatus ?? null,
         ...(grants?.desc ? { desc: grants.desc } : {}),

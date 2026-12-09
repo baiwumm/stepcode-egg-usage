@@ -119,8 +119,9 @@ test("活动列表与到期批次：状态码原样透传，批次按到期归�
   const latest = state.grantBatches.find((batch) => batch.grantCount === 10);
   assert.ok(latest);
   assert.equal(latest?.expiredResidual, 177_382_592);
-  // 当前可用为 0，不估算天数
+  // 当前可用为 0，不估算天数；口径字段与天数成对出现
   assert.equal(state.campaignDaysLeft, undefined);
+  assert.equal(state.campaignDaysBasis, undefined);
 });
 
 test("plan/usage 返回 expired 时给出独立状态，活动额度照常展示", async (t) => {

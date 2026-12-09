@@ -99,6 +99,13 @@ create table if not exists campaign_state (
   has_available integer not null,
   primary key (series_code, at_ms)
 );
+
+create table if not exists grant_used_delta (
+  grant_key text not null,
+  at_ms integer not null,
+  credit_used real not null,
+  primary key (grant_key, at_ms)
+);
 `;
 
 function toNumberOrNull(value: number | undefined): number | null {
@@ -171,6 +178,19 @@ export class SnapshotStore {
            usable_now = excluded.usable_now,
            last_seen_ms = excluded.last_seen_ms`,
       );
+      // 活动额度自身的消耗增量：已用比上一次观测增加时记一行（存的是增量，首次观测是基线不记；
+      // 上游过期不清零，所以不担心过期导致的「已用」跳变，只看正向增长）
+      const lastUsed = this.db.prepare("select credit_used from grant_obs where grant_key = ?");
+      const insertDelta = this.db.prepare(
+        `insert or ignore into grant_used_delta (grant_key, at_ms, credit_used) values (?, ?, ?)`,
+      );
+      for (const grant of grants) {
+        const previous = lastUsed.get(grant.key) as { credit_used: number | null } | undefined;
+        // 首次观测是基线，不记增量
+        if (!previous) continue;
+        const increment = grant.creditUsed - (previous.credit_used ?? 0);
+        if (increment > 0) insertDelta.run(grant.key, atMs, increment);
+      }
       for (const grant of grants) {
         upsertGrant.run(
           grant.key,
@@ -282,6 +302,15 @@ export class SnapshotStore {
       preExisting: firstObservedAtMs !== undefined && Number(row.first_seen_ms) <= firstObservedAtMs,
       ...(row.prev_obs_ms !== null ? { prevObsAtMs: Number(row.prev_obs_ms) } : {}),
     }));
+  }
+
+  /** 近 days 个自然日内活动额度自身的已用增量合计（delta 行直接存增量）。 */
+  campaignUsedDelta(days: number, now = Date.now()): number {
+    const cutoff = now - days * 86_400_000;
+    const row = this.db
+      .prepare("select sum(credit_used) as total from grant_used_delta where at_ms >= ?")
+      .get(cutoff) as { total: number | null };
+    return row.total === null ? 0 : Number(row.total);
   }
 
   /** 每个活动系列当前这组上游码首次被看到的时刻。 */

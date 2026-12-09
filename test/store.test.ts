@@ -148,3 +148,20 @@ test("活动状态只在变化时写入，并给出当前状态的起始时间",
   assert.deepEqual(db.campaignStateSince(), [{ seriesCode: "2026-1219", sinceMs: 3_000 }]);
   assert.equal(db.lastAvailableAtMs(), 3_000);
 });
+
+test("活动额度自身消耗：首次观测是基线，只有已用增加才记增量", (t) => {
+  const db = store(t);
+  db.record({ atMs: 1_000, pools: {}, grants: [grant({ creditUsed: 100, creditResidual: 900 })], daily: [] });
+  db.record({ atMs: 2_000, pools: {}, grants: [grant({ creditUsed: 100, creditResidual: 900 })], daily: [] });
+  db.record({ atMs: 3_000, pools: {}, grants: [grant({ creditUsed: 250, creditResidual: 750 })], daily: [] });
+  // 已用回落（上游修正）不记增量
+  db.record({ atMs: 4_000, pools: {}, grants: [grant({ creditUsed: 200, creditResidual: 800 })], daily: [] });
+  const rows = db["db"].prepare("select at_ms, credit_used from grant_used_delta order by at_ms").all() as Array<
+    Record<string, number>
+  >;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.credit_used, 150);
+  assert.equal(db.campaignUsedDelta(7, 10_000), 150);
+  // 窗口完全在增量行之前时返回 0
+  assert.equal(db.campaignUsedDelta(7, 3_000 + 8 * 86_400_000 + 1), 0);
+});
