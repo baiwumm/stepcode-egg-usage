@@ -323,6 +323,12 @@ body {
   padding: 0;
 }
 
+/* 顶部 GitHub 链接按钮：<a> 复用 .btn，去掉链接默认的下划线与颜色 */
+a.btn {
+  text-decoration: none;
+  color: var(--text);
+}
+
 .btn svg {
   width: 16px;
   height: 16px;

@@ -727,6 +727,8 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## 全部做完之后
 
+> 追加项（操作者 2026-12-09 提出）：顶栏加 GitHub 仓库链接，见提交 `feat: link the GitHub repo from the header`。
+
 1. 跑一遍 `npm run check`。
 2. 向操作者汇报：完成了哪几项、哪些还标着「待确认」。已完成的项目可以用 `grep -n "\- \[x\]" TODO.md` 列出来。
 3. 等操作者指令再推送。本文件要不要保留也由操作者定。
