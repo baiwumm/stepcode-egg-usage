@@ -1,8 +1,8 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { SnapshotStore } from "../src/store.ts";
 import type { Grant } from "../src/stepcode/shape.ts";
 
@@ -20,13 +20,18 @@ function grant(overrides: Partial<Grant> = {}): Grant {
   };
 }
 
-function store(): SnapshotStore {
+function store(t: TestContext): SnapshotStore {
   const dir = mkdtempSync(join(tmpdir(), "scu-store-"));
-  return new SnapshotStore(join(dir, "data.db"));
+  const db = new SnapshotStore(join(dir, "data.db"));
+  t.after(() => {
+    db.close();
+    rmSync(dirname(db.path), { recursive: true, force: true });
+  });
+  return db;
 }
 
-test("首次观测时间只写一次，后续刷新不覆盖", () => {
-  const db = store();
+test("首次观测时间只写一次，后续刷新不覆盖", (t) => {
+  const db = store(t);
   db.record({
     atMs: 1_000,
     pools: { campaignTotal: 1000, campaignResidual: 900 },
@@ -59,21 +64,19 @@ test("首次观测时间只写一次，后续刷新不覆盖", () => {
   assert.equal(meta.observationCount, 2);
   assert.equal(meta.firstObservedAtMs, 1_000);
   assert.equal(meta.lastObservedAtMs, 2_000);
-  db.close();
 });
 
-test("同一 grant 键重复写入不会产生重复行", () => {
-  const db = store();
+test("同一 grant 键重复写入不会产生重复行", (t) => {
+  const db = store(t);
   for (const atMs of [1_000, 2_000, 3_000]) {
     db.record({ atMs, pools: {}, grants: [grant()], daily: [] });
   }
   assert.equal(db.appearances().length, 1);
   assert.equal(db.meta().observationCount, 3);
-  db.close();
 });
 
-test("裁剪保留最近窗口", () => {
-  const db = store();
+test("裁剪保留最近窗口", (t) => {
+  const db = store(t);
   const now = 10 * 86_400_000;
   db.record({ atMs: now - 500 * 86_400_000, pools: {}, grants: [], daily: [] });
   db.record({ atMs: now - 10 * 86_400_000, pools: {}, grants: [], daily: [] });
@@ -82,22 +85,20 @@ test("裁剪保留最近窗口", () => {
   assert.equal(db.meta().observationCount, 2);
   // obs 被裁剪后，首次观测时刻不变
   assert.equal(db.meta().firstObservedAtMs, now - 500 * 86_400_000);
-  db.close();
 });
 
-test("daily_usage 按日期 upsert，不重复累加", () => {
-  const db = store();
+test("daily_usage 按日期 upsert，不重复累加", (t) => {
+  const db = store(t);
   db.record({ atMs: 1_000, pools: {}, grants: [], daily: [{ date: "2026-12-08", calls: 3, credit: 30 }] });
   db.record({ atMs: 2_000, pools: {}, grants: [], daily: [{ date: "2026-12-08", calls: 4, credit: 44 }] });
   const rows = db["db"].prepare("select date, calls, credit from daily_usage").all() as Array<Record<string, number>>;
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.calls, 4);
   assert.equal(rows[0]?.credit, 44);
-  db.close();
 });
 
-test("首次观测里已有的额度标为启用前已存在，之后出现的带上一段观测时间", () => {
-  const db = store();
+test("首次观测里已有的额度标为启用前已存在，之后出现的带上一段观测时间", (t) => {
+  const db = store(t);
   db.record({ atMs: 1_000, pools: {}, grants: [grant()], daily: [] });
   db.record({
     atMs: 5_000,
@@ -115,21 +116,19 @@ test("首次观测里已有的额度标为启用前已存在，之后出现的�
   // 活动 B 是两次观测之间新出现的
   assert.equal(byCode.get("campaign-b")?.preExisting, false);
   assert.equal(byCode.get("campaign-b")?.prevObsAtMs, 1_000);
-  db.close();
 });
 
-test("老库迁移沿用最早的观测", () => {
-  const db = store();
+test("老库迁移沿用最早的观测", (t) => {
+  const db = store(t);
   db.record({ atMs: 1_000, pools: {}, grants: [grant()], daily: [] });
   // 模拟没有 store_meta 记录的老库
   db["db"].exec("delete from store_meta");
   db.record({ atMs: 9_000, pools: {}, grants: [grant()], daily: [] });
   assert.equal(db.meta().firstObservedAtMs, 1_000);
-  db.close();
 });
 
-test("活动状态只在变化时写入，并给出当前状态的起始时间", () => {
-  const db = store();
+test("活动状态只在变化时写入，并给出当前状态的起始时间", (t) => {
+  const db = store(t);
   const activity = { seriesCode: "2026-1219", activityType: 1, state: 6, waitReason: 0, ineligibleReason: 0, pageTemplates: [] };
   db.record({ atMs: 1_000, pools: {}, grants: [], daily: [], campaigns: [activity], campaignsAvailable: false });
   db.record({ atMs: 2_000, pools: {}, grants: [], daily: [], campaigns: [activity], campaignsAvailable: false });
@@ -148,5 +147,4 @@ test("活动状态只在变化时写入，并给出当前状态的起始时间",
   assert.equal(rows.length, 2);
   assert.deepEqual(db.campaignStateSince(), [{ seriesCode: "2026-1219", sinceMs: 3_000 }]);
   assert.equal(db.lastAvailableAtMs(), 3_000);
-  db.close();
 });

@@ -1,7 +1,7 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DashboardConfig } from "../src/config.ts";
@@ -28,7 +28,7 @@ interface Env {
   secretPath: string;
 }
 
-function makeEnv(): Env {
+function makeEnv(t: TestContext): Env {
   const dir = mkdtempSync(join(tmpdir(), "scu-service-"));
   const secretPath = join(dir, "web-auth-secret");
   writeFileSync(secretPath, randomBytes(32).toString("base64url"));
@@ -47,7 +47,12 @@ function makeEnv(): Env {
     theme: "system",
     openBrowser: false,
   };
-  return { config, store: new SnapshotStore(join(dir, "data.db")), secretPath };
+  const store = new SnapshotStore(join(dir, "data.db"));
+  t.after(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { config, store, secretPath };
 }
 
 const urlOf = (input: RequestInfo | URL): URL =>
@@ -55,8 +60,8 @@ const urlOf = (input: RequestInfo | URL): URL =>
 
 const isProbe = (url: URL): boolean => url.pathname.includes("__stepcode_usage_dashboard_probe");
 
-test("接口 401 时重读密钥重签一次并重试成功", async () => {
-  const env = makeEnv();
+test("接口 401 时重读密钥重签一次并重试成功", async (t) => {
+  const env = makeEnv(t);
   const calls: string[] = [];
   let probes = 0;
   const fetchImpl: typeof fetch = async (input) => {
@@ -73,7 +78,6 @@ test("接口 401 时重读密钥重签一次并重试成功", async () => {
 
   const service = new StepCodeService(env.config, env.store, { fetchImpl });
   const state = await service.refresh({ fresh: true });
-  env.store.close();
 
   assert.equal(state.connection.state, "connected");
   assert.equal(state.connection.port, PORT);
@@ -83,8 +87,8 @@ test("接口 401 时重读密钥重签一次并重试成功", async () => {
   assert.equal(calls.length, 8);
 });
 
-test("活动列表与领取批次：状态码原样透传，批次按到期归并", async () => {
-  const env = makeEnv();
+test("活动列表与领取批次：状态码原样透传，批次按到期归并", async (t) => {
+  const env = makeEnv(t);
   const fetchImpl: typeof fetch = async (input) => {
     const url = urlOf(input);
     if (isProbe(url)) return new Response("{}", { status: 404 });
@@ -93,7 +97,6 @@ test("活动列表与领取批次：状态码原样透传，批次按到期归�
 
   const service = new StepCodeService(env.config, env.store, { fetchImpl });
   const state = await service.refresh({ fresh: true });
-  env.store.close();
 
   assert.equal(state.campaigns.hasAvailableActivity, false);
   assert.equal(state.campaigns.upstreamStatus, 1);
@@ -120,8 +123,8 @@ test("活动列表与领取批次：状态码原样透传，批次按到期归�
   assert.equal(state.campaignDaysLeft, undefined);
 });
 
-test("plan/usage 返回 expired 时给出独立状态，活动额度照常展示", async () => {
-  const env = makeEnv();
+test("plan/usage 返回 expired 时给出独立状态，活动额度照常展示", async (t) => {
+  const env = makeEnv(t);
   const fetchImpl: typeof fetch = async (input) => {
     const url = urlOf(input);
     if (isProbe(url)) return new Response("{}", { status: 404 });
@@ -132,7 +135,6 @@ test("plan/usage 返回 expired 时给出独立状态，活动额度照常展示
 
   const service = new StepCodeService(env.config, env.store, { fetchImpl });
   const state = await service.refresh({ fresh: true });
-  env.store.close();
 
   assert.equal(state.connection.state, "connected");
   assert.equal(state.account.planStatus, "expired");
@@ -145,8 +147,8 @@ test("plan/usage 返回 expired 时给出独立状态，活动额度照常展示
   assert.equal(state.connection.reauth, undefined);
 });
 
-test("先成功后过期：保留上一次的套餐数据，只降级状态", async () => {
-  const env = makeEnv();
+test("先成功后过期：保留上一次的套餐数据，只降级状态", async (t) => {
+  const env = makeEnv(t);
   let expired = false;
   const fetchImpl: typeof fetch = async (input) => {
     const url = urlOf(input);
@@ -166,7 +168,6 @@ test("先成功后过期：保留上一次的套餐数据，只降级状态", as
 
   expired = true;
   const after = await service.refresh({ fresh: true });
-  env.store.close();
 
   assert.equal(after.account.planStatus, "expired");
   assert.equal(after.stale, true);

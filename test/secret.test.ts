@@ -1,21 +1,22 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { COOKIE_NAME, createCookie, readSecret, SecretError, signCookieValue, verifyCookieValue } from "../src/stepcode/secret.ts";
 
-function tempSecret(content: string | Buffer): string {
+function tempSecret(t: TestContext, content: string | Buffer): string {
   const dir = mkdtempSync(join(tmpdir(), "scu-secret-"));
   const path = join(dir, "web-auth-secret");
   writeFileSync(path, content);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   return path;
 }
 
-test("读取 base64url 的 32 字节密钥", () => {
+test("读取 base64url 的 32 字节密钥", (t) => {
   const secretBytes = randomBytes(32);
-  const path = tempSecret(secretBytes.toString("base64url"));
+  const path = tempSecret(t, secretBytes.toString("base64url"));
   const { secret, raw } = readSecret(path);
   assert.equal(secret.length, 32);
   assert.deepEqual(secret, secretBytes);
@@ -51,8 +52,8 @@ test("密钥文件缺失给出路径", () => {
   }
 });
 
-test("密钥内容格式异常或过短时拒绝", () => {
-  assert.throws(() => readSecret(tempSecret("not-base64url!!!")), SecretError);
-  assert.throws(() => readSecret(tempSecret(randomBytes(8).toString("base64url"))), SecretError);
-  assert.throws(() => readSecret(tempSecret("   ")), SecretError);
+test("密钥内容格式异常或过短时拒绝", (t) => {
+  assert.throws(() => readSecret(tempSecret(t, "not-base64url!!!")), SecretError);
+  assert.throws(() => readSecret(tempSecret(t, randomBytes(8).toString("base64url"))), SecretError);
+  assert.throws(() => readSecret(tempSecret(t, "   ")), SecretError);
 });
