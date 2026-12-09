@@ -300,14 +300,15 @@ test("到期批次：同一到期时间的多笔归批，未过期批次排前�
   assert.equal(batches[0]?.expiredResidual, 177_382_592);
   assert.equal(batches[0]?.remaining, 0);
 
-  // 12-02 凌晨：仍有未过期批次，排在过期批次之前
+  // 12-02：仍有未过期批次，排在过期批次之前
   const live = buildGrantBatches(parsed.grants, new Map(), new Date(2026, 11, 2, 0, 0, 0).getTime());
   assert.equal(live.length, 4);
   assert.equal(
     live.every((batch) => batch.expired === false),
     true,
   );
-  assert.equal(live[0]?.expireAtMs, new Date(2026, 11, 2, 10, 0, 0).getTime());
+  // fixture 里 2026-1202/1204 的到期时间：东八区 2026-12-02 10:00:00（绝对时间戳，与运行时区无关）
+  assert.equal(live[0]?.expireAtMs, 1796176800000);
   assert.equal(live[0]?.grantCount, 2);
 });
 
