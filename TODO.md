@@ -598,7 +598,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## C2. 后端小清理
 
-- [ ] C2 已完成
+- [x] C2 已完成
 
 - `src/service.ts`：`readOnlyPaths` 的五条路径在 `emptyState` 和 `doRefresh` 里各写了一遍，提成模块级常量 `READ_ONLY_PATHS`，两处引用。
 

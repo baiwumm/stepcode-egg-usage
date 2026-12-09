@@ -118,6 +118,15 @@ export interface DashboardState {
 
 const DAILY_RANGE_DAYS = 365;
 
+/** 只读白名单，仅用于页脚展示；真正的安全边界由 src/client.ts 写死的路由保证 */
+const READ_ONLY_PATHS = [
+  "/api/v1/account/plan/usage",
+  "/api/v1/account/plan",
+  "/api/v1/account/balance",
+  "/api/v1/credit-campaigns/grants",
+  "/api/v1/credit-campaigns",
+];
+
 export interface StepCodeServiceDeps {
   /** 仅用于测试注入：替换真实的 fetch（端口探活与接口请求都会走它） */
   fetchImpl?: typeof fetch;
@@ -184,13 +193,7 @@ export class StepCodeService {
         refreshIntervalMs: this.config.refreshIntervalMs,
         observationCount: meta.observationCount,
         ...(meta.firstObservedAtMs !== undefined ? { firstObservedAtMs: meta.firstObservedAtMs } : {}),
-        readOnlyPaths: [
-          "/api/v1/account/plan/usage",
-          "/api/v1/account/plan",
-          "/api/v1/account/balance",
-          "/api/v1/credit-campaigns/grants",
-          "/api/v1/credit-campaigns",
-        ],
+        readOnlyPaths: READ_ONLY_PATHS,
       },
     };
   }
@@ -492,13 +495,7 @@ export class StepCodeService {
         ...(serverTimeMs !== undefined
           ? { upstreamTimeMs: serverTimeMs, clockSkewMs: clockSkewMs(serverTimeMs, now) }
           : {}),
-        readOnlyPaths: [
-          "/api/v1/account/plan/usage",
-          "/api/v1/account/plan",
-          "/api/v1/account/balance",
-          "/api/v1/credit-campaigns/grants",
-          "/api/v1/credit-campaigns",
-        ],
+        readOnlyPaths: READ_ONLY_PATHS,
       },
     };
     return this.state;
