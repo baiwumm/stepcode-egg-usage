@@ -257,7 +257,24 @@ test("日均消耗与今日消耗", () => {
   ];
   const burn = buildBurn(days, now);
   assert.equal(burn.todayCredit, 30);
-  assert.equal(burn.avg7, 20);
+  // 近 7 日按自然日摊：三天共 60，摊到 7 天
+  assert.equal(burn.avg7, 60 / 7);
+  assert.equal(burn.avg30, 2);
+  // 断档的日子按 0 计：12-01 不在近 7 日窗口内
+  const gapped = buildBurn(
+    [
+      { date: "2026-12-01", calls: 1, credit: 70 },
+      { date: "2026-12-08", calls: 1, credit: 30 },
+    ],
+    now,
+  );
+  assert.equal(gapped.avg7, 30 / 7);
+});
+
+test("真实用量：近 7 日按自然日摊", () => {
+  const plan = parsePlanUsage(read("real-plan-usage.json")).dashboard!;
+  const burn = buildBurn(plan.usage.days, new Date(2026, 11, 8, 12, 0, 0).getTime());
+  assert.equal(Math.round(burn.avg7), 115_319_579);
 });
 
 test("真实 grants：上游 total 为 0 时以逐笔求和为准，有效与已过期分开", () => {

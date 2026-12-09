@@ -261,11 +261,18 @@ export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
   const today = localDateString(now);
   const sorted = [...days].sort((left, right) => left.date.localeCompare(right.date));
   const todayCredit = sorted.find((day) => day.date === today)?.credit ?? 0;
+  const byDate = new Map(sorted.map((day) => [day.date, day.credit]));
+  /** 含今天的近 count 个自然日的日均；没有记录的日子按 0 计 */
   const average = (count: number): number => {
     if (sorted.length === 0) return 0;
-    const last = sorted.slice(-count);
-    const sum = last.reduce((total, day) => total + day.credit, 0);
-    return last.length > 0 ? sum / last.length : 0;
+    const cursor = new Date(now);
+    cursor.setHours(0, 0, 0, 0);
+    let sum = 0;
+    for (let index = 0; index < count; index += 1) {
+      sum += byDate.get(localDateString(cursor.getTime())) ?? 0;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    return sum / count;
   };
   return { avg7: average(7), avg30: average(30), todayCredit };
 }
