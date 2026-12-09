@@ -648,8 +648,8 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## D1. 明细表未过期的额度改为「快到期在前」
 
-- [ ] D1 已完成
-- 待确认：等操作者决策，未动手。
+- [x] D1 已完成（操作者 2026-12-09 问答确认）
+- 备注：清单说「现有断言不受影响」不准确——两笔已过期的顺序也随升序翻转，fixture 测试断言已按新排序更新。
 
 - **现状与冲突**：`AGENTS.md` 第 7 条和 README「额度口径」都写「明细按到期时间倒序」。未过期的额度里，晚到期的排在前面，最该先用的沉在最后；而批次表（`buildGrantBatches`）是快到期的在前，两张表方向相反。
 - **改法**：`buildGrantRows` 排序里，未过期的两笔之间把 `right.expireAtMs - left.expireAtMs` 改成 `left.expireAtMs - right.expireAtMs`。可用优先、过期沉底、无到期时间最后，这三条不变。
