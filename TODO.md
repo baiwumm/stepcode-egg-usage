@@ -715,8 +715,8 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## D7. 精简 `/api/state` 里前端已经不用的整体用量字段
 
-- [ ] D7 已完成
-- 待确认：等操作者决策，未动手。
+- [x] D7 已完成（操作者 2026-12-09 问答确认）
+- 备注：实现与清单一致，另有两处小出入——`fillDays`/`DailyPoint` 一并删除（无调用方），`printSummary` 的「今日消耗」改为显示「还能用 N 天」（state 里已无 daily）。
 
 - **现状**：`windows`、`usageStats`、`modelBreakdown`、`daily`（365 个点）、`combinedRemaining`、`account` 的明细仍在计算并输出，前端已不展示。对应的 `buildUsageStats`、`buildModelBreakdown`、`buildWindows`、`fillDays` 及其测试也在。
 - **要确认的**：`once --json` 的输出会变小，是否接受。README 明确写了「套餐额度与加油包只作为数据保留在 `/api/state` 里」，这两个池要保留。

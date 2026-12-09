@@ -82,7 +82,8 @@ node src/cli.ts once --dry-run # 只做配置与端口检查，不请求额度�
 
 ## 额度口径
 
-只看活动额度（逐笔 grant）；套餐额度与加油包只作为数据保留在 `/api/state` 里，界面不展示。
+只看活动额度（逐笔 grant）；套餐额度与加油包只作为数据保留在 `/api/state` 的 `pools` 里，界面不展示。
+整体用量的计算字段（窗口、模型汇总、日序列等）已从 `/api/state` 移除，需要时看 StepCode 自己的用量面板。
 
 - **活动额度按有效期拆分**：只有未过期的 grant 计入"当前可用"；已过期但没用完的部分单独标注。
   上游 `grants.total` 只统计当前有效额度——实测 14 笔发放全部过期后它返回 `"0"`，所以主数字以逐笔求和为准。
@@ -126,7 +127,7 @@ src/
   server.ts         127.0.0.1 本地 HTTP：静态资源 + /api/state、/api/refresh、/api/config
   service.ts        刷新编排：端口解析、401 重签重试、降级状态、快照写入
   client.ts         只读白名单客户端
-  aggregate.ts      分池、日序列、窗口、活动额度口径、模型汇总
+  aggregate.ts      分池、活动额度口径、出现记录
   store.ts          node:sqlite 快照库
   stepcode/         路径解析、密钥与 Cookie、端口探活、金额解析、响应校验
 public/             原生 JS + 手写 SVG 图表 + 手绘样式（无框架、无构建）

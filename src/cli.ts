@@ -152,9 +152,8 @@ function printSummary(state: Awaited<ReturnType<StepCodeService["refresh"]>>): v
       );
     }
   }
-  if (state.daily.length > 0) {
-    const today = state.daily[state.daily.length - 1];
-    process.stdout.write(`今日消耗 ${today?.credit ?? 0} · 近 7 日均 ${state.burn.avg7.toFixed(1)}\n`);
+  if (state.burn.avg7 > 0) {
+    process.stdout.write(`近 7 日活动额度自身消耗估算：还能用 ${state.campaignDaysLeft ?? "—"} 天\n`);
   }
 }
 

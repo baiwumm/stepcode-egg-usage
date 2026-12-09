@@ -15,22 +15,13 @@ import {
   buildBurn,
   buildGrantBatches,
   buildGrantRows,
-  buildModelBreakdown,
   buildPools,
-  buildUsageStats,
-  buildWindows,
   campaignTotals,
   clockSkewMs,
-  combinedRemaining,
   daysOfSupply,
-  fillDays,
-  type BurnView,
-  type DailyPoint,
   type GrantBatch,
   type GrantRow,
   type PoolView,
-  type UsageStats,
-  type WindowView,
 } from "./aggregate.ts";
 import type { AppearanceEvent, HistoryPoint, SnapshotStore } from "./store.ts";
 
@@ -63,23 +54,10 @@ export interface DashboardState {
   account: {
     planStatus: string;
     subscribed: boolean;
-    planName?: string;
-    planExpiresAtMs?: number;
-    autoRenew?: boolean;
-    balanceCents?: number;
-    costMonthCents?: number;
-    costYesterdayCents?: number;
-    resetCards: number;
-    usageTotalCredit?: number;
-    usageTotalCalls?: number;
   };
   pools: PoolView[];
-  usageStats: UsageStats;
-  combinedRemaining?: number;
-  windows: WindowView[];
-  burn: BurnView;
-  daily: DailyPoint[];
-  modelBreakdown: Array<{ modelId: string; credit: number; calls: number }>;
+  /** 近 7 日均耗（活动额度自身消耗为主口径，见 campaignDaysBasis） */
+  burn: { avg7: number };
   grants: GrantRow[];
   grantBatches: GrantBatch[];
   grantsMeta: {
@@ -117,8 +95,6 @@ export interface DashboardState {
     readOnlyPaths: string[];
   };
 }
-
-const DAILY_RANGE_DAYS = 365;
 
 /** 只读白名单，仅用于页脚展示；真正的安全边界由 src/client.ts 写死的路由保证 */
 const READ_ONLY_PATHS = [
@@ -177,13 +153,9 @@ export class StepCodeService {
       },
       stale: false,
       error: null,
-      account: { planStatus: "unknown", subscribed: false, resetCards: 0 },
+      account: { planStatus: "unknown", subscribed: false },
       pools: [],
-      usageStats: buildUsageStats(undefined),
-      windows: [],
-      burn: { avg7: 0, avg30: 0, todayCredit: 0 },
-      daily: [],
-      modelBreakdown: [],
+      burn: { avg7: 0 },
       grants: [],
       grantBatches: [],
       grantsMeta: { upstreamStatus: null },
@@ -393,8 +365,6 @@ export class StepCodeService {
     this.lastGoodAtMs = now;
 
     const dashboard = plan?.dashboard;
-    const daily = dashboard ? fillDays(dashboard.usage.days, DAILY_RANGE_DAYS, now) : [];
-    const usageStats = buildUsageStats(dashboard?.usage, now);
     const campaign = campaignTotals(grants, now);
     const pools = buildPools(dashboard, grants, now);
     const firstSeen = this.store.firstSeenMap();
@@ -444,7 +414,6 @@ export class StepCodeService {
     const campaignAvg = campaignDelta7 / 7;
     const campaignDaysBasis: "campaign" | "all" = campaignAvg > 0 ? "campaign" : "all";
     const campaignDaysLeft = daysOfSupply(campaign?.residual, campaignAvg > 0 ? campaignAvg : burn.avg7);
-    const combined = combinedRemaining(pools);
     const degradedPlan =
       planStatus === "expired" || planStatus === "unavailable" || planStatus === "transient";
 
@@ -457,25 +426,9 @@ export class StepCodeService {
       account: {
         planStatus,
         subscribed: dashboard?.subscribed ?? false,
-        ...(dashboard?.plan?.name ? { planName: dashboard.plan.name } : {}),
-        ...(dashboard?.plan?.expiresAtMs !== undefined ? { planExpiresAtMs: dashboard.plan.expiresAtMs } : {}),
-        ...(dashboard?.plan?.autoRenew !== undefined ? { autoRenew: dashboard.plan.autoRenew } : {}),
-        ...(dashboard?.balance?.balanceCents !== undefined ? { balanceCents: dashboard.balance.balanceCents } : {}),
-        ...(dashboard?.balance?.costMonthCents !== undefined ? { costMonthCents: dashboard.balance.costMonthCents } : {}),
-        ...(dashboard?.balance?.costYesterdayCents !== undefined
-          ? { costYesterdayCents: dashboard.balance.costYesterdayCents }
-          : {}),
-        resetCards: dashboard?.resetCards ?? 0,
-        ...(dashboard?.usage.totalCredit !== undefined ? { usageTotalCredit: dashboard.usage.totalCredit } : {}),
-        ...(dashboard?.usage.totalCalls !== undefined ? { usageTotalCalls: dashboard.usage.totalCalls } : {}),
       },
       pools,
-      ...(combined !== undefined ? { combinedRemaining: combined } : {}),
-      windows: buildWindows(dashboard),
-      burn,
-      daily,
-      usageStats,
-      modelBreakdown: buildModelBreakdown(dashboard?.usage.records ?? []),
+      burn: { avg7: burn.avg7 },
       grants: grantRows,
       grantBatches: buildGrantBatches(observationGrants, refreshedFirstSeen, now),
       campaigns: {

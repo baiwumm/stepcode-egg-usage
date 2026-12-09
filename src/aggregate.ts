@@ -1,4 +1,4 @@
-import type { DailyUsage, Grant, GrantsResponse, PlanDashboard, UsageRecord } from "./stepcode/shape.ts";
+import type { DailyUsage, Grant, GrantsResponse, PlanDashboard } from "./stepcode/shape.ts";
 
 export type PoolKey = "subscription" | "topup" | "campaign";
 
@@ -104,14 +104,6 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
   };
 }
 
-export interface WindowView {
-  id: "five_hour" | "weekly" | string;
-  label: string;
-  usedPercent: number;
-  remainingPercent: number;
-  resetsAtMs?: number;
-}
-
 /** 明细状态：由剩余量、到期时间和上游 usableNow 推出的展示分类 */
 export type GrantState = "used-up" | "expired" | "usable" | "scheduled" | "unavailable";
 
@@ -149,13 +141,6 @@ export interface GrantRow {
 
 export interface BurnView {
   avg7: number;
-  avg30: number;
-  todayCredit: number;
-}
-
-export interface DailyPoint extends DailyUsage {
-  /** 是否属于补齐的空日期（当天没有记录） */
-  empty?: boolean;
 }
 
 function remainingPercentOf(total: number | undefined, remaining: number | undefined): number | undefined {
@@ -222,18 +207,6 @@ export function buildPools(plan: PlanDashboard | undefined, grants: GrantsRespon
   return pools;
 }
 
-const WINDOW_LABELS: Record<string, string> = { five_hour: "5 小时窗口", weekly: "每周窗口" };
-
-export function buildWindows(plan: PlanDashboard | undefined): WindowView[] {
-  return (plan?.windows ?? []).map((window) => ({
-    id: window.id,
-    label: WINDOW_LABELS[window.id] ?? window.id,
-    usedPercent: window.usedPercent,
-    remainingPercent: Math.min(100, Math.max(0, 100 - window.usedPercent)),
-    ...(window.resetsAtMs !== undefined ? { resetsAtMs: window.resetsAtMs } : {}),
-  }));
-}
-
 export function localDateString(ms: number): string {
   const date = new Date(ms);
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -241,26 +214,8 @@ export function localDateString(ms: number): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-/** 补齐缺失日期（接口按服务端本地时区切天，这里用同样的本地日期序列）。 */
-export function fillDays(days: DailyUsage[], rangeDays: number, now = Date.now()): DailyPoint[] {
-  const byDate = new Map(days.map((day) => [day.date, day]));
-  const points: DailyPoint[] = [];
-  const cursor = new Date(now);
-  cursor.setHours(0, 0, 0, 0);
-  cursor.setDate(cursor.getDate() - (rangeDays - 1));
-  for (let index = 0; index < rangeDays; index += 1) {
-    const date = localDateString(cursor.getTime());
-    const entry = byDate.get(date);
-    points.push(entry ? { ...entry } : { date, calls: 0, credit: 0, empty: true });
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return points;
-}
-
 export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
-  const today = localDateString(now);
   const sorted = [...days].sort((left, right) => left.date.localeCompare(right.date));
-  const todayCredit = sorted.find((day) => day.date === today)?.credit ?? 0;
   const byDate = new Map(sorted.map((day) => [day.date, day.credit]));
   /** 含今天的近 count 个自然日的日均；没有记录的日子按 0 计 */
   const average = (count: number): number => {
@@ -274,63 +229,7 @@ export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
     }
     return sum / count;
   };
-  return { avg7: average(7), avg30: average(30), todayCredit };
-}
-
-export interface UsageStats {
-  totalCalls: number;
-  totalCredit: number;
-  /** 有用量的天数 */
-  activeDays: number;
-  /** 从今天往回数的连续使用天数（今天没用量就是 0） */
-  streakDays: number;
-  /** 有用量那几天的日均消耗 */
-  avgCreditPerActiveDay: number;
-  firstActiveDate?: string;
-  lastActiveDate?: string;
-}
-
-/** 用量概览：对齐 StepCode 用量面板的四个数字。 */
-export function buildUsageStats(
-  usage: { days: DailyUsage[]; totalCalls: number; totalCredit: number } | undefined,
-  now = Date.now(),
-): UsageStats {
-  const days = usage?.days ?? [];
-  const active = days.filter((day) => day.calls > 0 || day.credit > 0);
-  const activeDates = new Set(active.map((day) => day.date));
-  const totalCalls = usage?.totalCalls ?? active.reduce((sum, day) => sum + day.calls, 0);
-  const totalCredit = usage?.totalCredit ?? active.reduce((sum, day) => sum + day.credit, 0);
-
-  let streakDays = 0;
-  const cursor = new Date(now);
-  cursor.setHours(0, 0, 0, 0);
-  while (activeDates.has(localDateString(cursor.getTime()))) {
-    streakDays += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-
-  const sorted = [...active].sort((left, right) => left.date.localeCompare(right.date));
-  return {
-    totalCalls,
-    totalCredit,
-    activeDays: active.length,
-    streakDays,
-    avgCreditPerActiveDay: active.length > 0 ? totalCredit / active.length : 0,
-    ...(sorted[0] ? { firstActiveDate: sorted[0].date } : {}),
-    ...(sorted[sorted.length - 1] ? { lastActiveDate: sorted[sorted.length - 1]!.date } : {}),
-  };
-}
-
-export function buildModelBreakdown(records: UsageRecord[]): Array<{ modelId: string; credit: number; calls: number }> {
-  const byModel = new Map<string, { modelId: string; credit: number; calls: number }>();
-  for (const record of records) {
-    const modelId = record.modelId ?? "未知";
-    const entry = byModel.get(modelId) ?? { modelId, credit: 0, calls: 0 };
-    entry.credit += record.credit;
-    entry.calls += record.calls;
-    byModel.set(modelId, entry);
-  }
-  return [...byModel.values()].sort((left, right) => right.credit - left.credit);
+  return { avg7: average(7) };
 }
 
 export function buildGrantRows(
@@ -460,11 +359,4 @@ export function daysOfSupply(remaining: number | undefined, dailyBurn: number): 
 export function clockSkewMs(serverTimeMs: number | undefined, now: number): number | undefined {
   if (serverTimeMs === undefined) return undefined;
   return now - serverTimeMs;
-}
-
-/** 各池剩余合计：只用于顶部小字，口径必须标注「各池独立」。 */
-export function combinedRemaining(pools: PoolView[]): number | undefined {
-  const values = pools.map((pool) => pool.remaining).filter((value): value is number => value !== undefined);
-  if (values.length === 0) return undefined;
-  return values.reduce((sum, value) => sum + value, 0);
 }

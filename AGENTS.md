@@ -22,7 +22,7 @@ StepCode 自己的面板已有。
 | `src/server.ts` | 只监听 `127.0.0.1` 的本地 HTTP：静态资源 + `GET /api/state`、`POST /api/refresh`、`GET /api/config` |
 | `src/service.ts` | 刷新编排：端口解析、401 重签重试、降级状态、快照写入 |
 | `src/client.ts` | 只读白名单客户端（写死 5 条 GET 路径） |
-| `src/aggregate.ts` | 分池、日序列、订阅窗口、活动额度口径、模型汇总 |
+| `src/aggregate.ts` | 分池、活动额度口径、出现记录 |
 | `src/store.ts` | `node:sqlite` 快照库 |
 | `src/config.ts` | 配置读写（路径 / 端口 / 刷新间隔 / 主题） |
 | `src/stepcode/` | 路径解析、密钥与 Cookie、端口探活、金额解析、响应校验 |

@@ -7,15 +7,10 @@ import {
   buildBurn,
   buildGrantBatches,
   buildGrantRows,
-  buildModelBreakdown,
   buildPools,
-  buildUsageStats,
-  buildWindows,
   campaignTotals,
   clockSkewMs,
-  combinedRemaining,
   daysOfSupply,
-  fillDays,
   localDateString,
 } from "../src/aggregate.ts";
 
@@ -84,8 +79,6 @@ test("池分开展示：活动池按有效期拆分，未过期才计入可用",
   assert.equal(pools[2]?.usableResidual, 1299999.5);
   assert.equal(pools[2]?.expiredResidual, 200000);
   assert.equal(pools[2]?.grantedTotal, 3000000);
-  // 三个池独立相加，仅用于「合计」小字
-  assert.equal(combinedRemaining(pools), 1234567 + 420000 + 1299999.5);
 
   // 到 2026-12 时三笔全部过期：可用为 0，但累计发放仍要保留下来
   const afterExpiry = new Date(2026, 11, 8, 12, 0, 0).getTime();
@@ -109,69 +102,6 @@ test("活动池在 total 缺失时用 grant 求和", () => {
   assert.equal(pools.length, 1);
   assert.equal(pools[0]?.total, 150);
   assert.equal(pools[0]?.remaining, 120);
-});
-
-test("窗口百分比转成剩余口径", () => {
-  const plan = parsePlanUsage(read("plan-usage.json")).dashboard!;
-  const windows = buildWindows(plan);
-  assert.equal(windows[0]?.id, "five_hour");
-  assert.equal(windows[0]?.remainingPercent, 57.5);
-  assert.equal(windows[1]?.label, "每周窗口");
-});
-
-test("用量概览：调用总数、使用天数、连续使用与日均", () => {
-  const plan = parsePlanUsage(read("real-plan-usage.json")).dashboard!;
-  const stats = buildUsageStats(plan.usage, new Date(2026, 11, 8, 12, 0, 0).getTime());
-  assert.equal(stats.totalCalls, 10706);
-  assert.equal(stats.totalCredit, 3126565416);
-  assert.equal(stats.activeDays, 37);
-  assert.equal(stats.firstActiveDate, "2026-09-20");
-  assert.equal(stats.lastActiveDate, "2026-12-04");
-  // 最后一天是 12-04，离今天（12-08）已经断了
-  assert.equal(stats.streakDays, 0);
-  assert.equal(Math.round(stats.avgCreditPerActiveDay), Math.round(3126565416 / 37));
-});
-
-test("连续使用从今天往回数，今天没用量就是 0", () => {
-  const now = new Date(2026, 11, 8, 12, 0, 0).getTime();
-  const streak = buildUsageStats(
-    {
-      days: [
-        { date: "2026-12-05", calls: 1, credit: 1 },
-        { date: "2026-12-06", calls: 1, credit: 1 },
-        { date: "2026-12-07", calls: 2, credit: 2 },
-        { date: "2026-12-08", calls: 3, credit: 3 },
-      ],
-      totalCalls: 7,
-      totalCredit: 7,
-    },
-    now,
-  );
-  assert.equal(streak.streakDays, 4);
-  assert.equal(streak.activeDays, 4);
-
-  const stale = buildUsageStats(
-    { days: [{ date: "2026-12-06", calls: 1, credit: 1 }], totalCalls: 1, totalCredit: 1 },
-    now,
-  );
-  assert.equal(stale.streakDays, 0);
-});
-
-test("补齐缺失日期，空的标记 empty", () => {
-  const now = new Date("2026-12-08T12:00:00").getTime();
-  const days = [
-    { date: "2026-12-06", calls: 3, credit: 30 },
-    { date: "2026-12-08", calls: 1, credit: 10 },
-  ];
-  const filled = fillDays(days, 4, now);
-  assert.deepEqual(
-    filled.map((point) => point.date),
-    ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"],
-  );
-  assert.equal(filled[0]?.empty, true);
-  assert.equal(filled[1]?.credit, 30);
-  assert.equal(filled[2]?.credit, 0);
-  assert.equal(filled[3]?.empty, undefined);
 });
 
 test("本地日期字符串不跳天", () => {
@@ -268,7 +198,7 @@ test("首次观测不晚于看板首次落库的额度标为启用前已有", ()
   assert.equal(buildGrantRows(parsed.grants, firstSeen, now)[0]?.preExisting, undefined);
 });
 
-test("日均消耗与今日消耗", () => {
+test("日均消耗：近 7 日按自然日摊", () => {
   const now = new Date("2026-12-08T12:00:00").getTime();
   const days = [
     { date: "2026-12-06", calls: 1, credit: 10 },
@@ -276,10 +206,8 @@ test("日均消耗与今日消耗", () => {
     { date: "2026-12-08", calls: 1, credit: 30 },
   ];
   const burn = buildBurn(days, now);
-  assert.equal(burn.todayCredit, 30);
   // 近 7 日按自然日摊：三天共 60，摊到 7 天
   assert.equal(burn.avg7, 60 / 7);
-  assert.equal(burn.avg30, 2);
   // 断档的日子按 0 计：12-01 不在近 7 日窗口内
   const gapped = buildBurn(
     [
@@ -388,14 +316,6 @@ test("可用天数：按近 7 日均耗估算，无可用量或无消耗时不�
   assert.equal(daysOfSupply(0, 20), undefined);
   assert.equal(daysOfSupply(100, 0), undefined);
   assert.equal(daysOfSupply(undefined, 20), undefined);
-});
-
-test("按模型汇总消耗并按降序排列", () => {
-  const plan = parsePlanUsage(read("plan-usage.json")).dashboard!;
-  const models = buildModelBreakdown(plan.usage.records);
-  assert.equal(models[0]?.modelId, "step-5");
-  assert.equal(models[0]?.credit, 32100 + 24500);
-  assert.equal(models[1]?.modelId, "step-4-turbo");
 });
 
 test("明细状态：用完、过期、可用、定时、暂不可用，并原样带上游状态码", () => {
