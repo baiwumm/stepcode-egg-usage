@@ -14,6 +14,8 @@ export interface DashboardConfig {
 
 export const CONFIG_FILE = "config.json";
 export const DB_FILE = "data.db";
+/** 状态码标注文件：只存状态码文案，由操作者手工维护，看板只读 */
+export const LABELS_FILE = "labels.json";
 export const MIN_REFRESH_MS = 60_000;
 
 export function configDir(): string {
@@ -26,6 +28,39 @@ export function configPath(): string {
 
 export function databasePath(): string {
   return join(configDir(), DB_FILE);
+}
+
+export function labelsPath(): string {
+  return join(configDir(), LABELS_FILE);
+}
+
+/**
+ * 读取状态码标注（不存在或格式不对时返回空表，永不抛错）。
+ * 形如 { "campaign": { "state": { "6": "已结束" } }, "grant": { "status": { "4": "已失效" } } }
+ */
+export function loadLabels(
+  path = labelsPath(),
+): Record<string, Record<string, Record<string, string>>> {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const labels: Record<string, Record<string, Record<string, string>>> = {};
+    for (const [kind, fields] of Object.entries(parsed)) {
+      if (!fields || typeof fields !== "object" || Array.isArray(fields)) continue;
+      labels[kind] = {};
+      for (const [field, codes] of Object.entries(fields)) {
+        if (!codes || typeof codes !== "object" || Array.isArray(codes)) continue;
+        labels[kind]![field] = {};
+        for (const [code, text] of Object.entries(codes)) {
+          if (!code.trim()) continue;
+          if (typeof text === "string" && text.trim()) labels[kind]![field]![code] = text.trim();
+        }
+      }
+    }
+    return labels;
+  } catch {
+    return {};
+  }
 }
 
 function firstExisting(paths: string[]): string {

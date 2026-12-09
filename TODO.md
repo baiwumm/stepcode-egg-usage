@@ -691,8 +691,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 ## D5. 状态码的本地标注文件
 
-- [ ] D5 已完成
-- 待确认：等操作者决策，未动手。
+- [x] D5 已完成（操作者 2026-12-09 问答确认；标注文件路径 %APPDATA%\StepCodeUsageDashboard\labels.json，格式见 README）
 
 - **冲突**：`AGENTS.md` 第 4 条写明「配置文件只存路径 / 端口 / 刷新间隔 / 主题」。
 - **设计**：看板数据目录下新增 `labels.json`，只存状态码文案，不含任何凭证：

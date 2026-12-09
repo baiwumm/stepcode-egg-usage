@@ -1,5 +1,5 @@
 import { StepCodeClient, StepCodeAuthError } from "./client.ts";
-import type { DashboardConfig } from "./config.ts";
+import { loadLabels, type DashboardConfig } from "./config.ts";
 import { createCookie, readSecret, SecretError } from "./stepcode/secret.ts";
 import { resolvePort, type ResolvePortResult } from "./stepcode/ports.ts";
 import {
@@ -95,7 +95,7 @@ export interface DashboardState {
   campaigns: {
     hasAvailableActivity: boolean;
     upstreamStatus: number | null;
-    activities: Array<CampaignActivity & { sinceMs?: number }>;
+    activities: Array<CampaignActivity & { sinceMs?: number; stateLabel?: string; waitReasonLabel?: string; ineligibleReasonLabel?: string }>;
     /** 最近一次观测到「有可领活动」的时刻（本地观测值） */
     lastAvailableAtMs?: number;
   };
@@ -424,8 +424,17 @@ export class StepCodeService {
       }
     }
 
+    // labels.json 由操作者手工维护：只存状态码文案，文件缺失或格式不对时为空表
+    const labels = loadLabels();
+    const labelOf = (kind: string, field: string, code: number | null | undefined): string | undefined =>
+      code === null || code === undefined ? undefined : labels[kind]?.[field]?.[String(code)];
+    const grantStatusLabel = (code: number | null): string | undefined =>
+      code === null || code === undefined ? undefined : labels.grant?.status?.[String(code)];
+
     const refreshedFirstSeen = this.store.firstSeenMap();
-    const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now, this.store.meta().firstObservedAtMs);
+    const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now, this.store.meta().firstObservedAtMs).map(
+      (row) => ({ ...row, ...(grantStatusLabel(row.status) ? { statusLabel: grantStatusLabel(row.status) } : {}) }),
+    );
     const sinceBySeries = new Map(this.store.campaignStateSince().map((row) => [row.seriesCode, row.sinceMs]));
     // 只有本次请求成功拿到的新响应才能拿来比时间；沿用的旧数据不能说明上游现在的时钟
     const serverTimeMs = grantsFresh ? grants?.serverTimeMs : undefined;
@@ -475,6 +484,13 @@ export class StepCodeService {
         activities: observationCampaigns.map((activity) => ({
           ...activity,
           ...(sinceBySeries.has(activity.seriesCode) ? { sinceMs: sinceBySeries.get(activity.seriesCode) } : {}),
+          ...(labelOf("campaign", "state", activity.state) ? { stateLabel: labelOf("campaign", "state", activity.state) } : {}),
+          ...(labelOf("campaign", "waitReason", activity.waitReason)
+            ? { waitReasonLabel: labelOf("campaign", "waitReason", activity.waitReason) }
+            : {}),
+          ...(labelOf("campaign", "ineligibleReason", activity.ineligibleReason)
+            ? { ineligibleReasonLabel: labelOf("campaign", "ineligibleReason", activity.ineligibleReason) }
+            : {}),
         })),
         ...(this.store.lastAvailableAtMs() !== undefined ? { lastAvailableAtMs: this.store.lastAvailableAtMs() } : {}),
       },

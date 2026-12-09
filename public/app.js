@@ -164,17 +164,20 @@
       liveStrip +
       list
         .map((activity) => {
-          // 状态码一律原样展示（包括 0）；非 0 的等待 / 未达标原因沿用警示色
-          const chip = (label, value, tone, title) =>
+          // 状态码一律原样展示（包括 0）；labels.json 里有操作者标注时附上文案；非 0 的等待 / 未达标原因沿用警示色
+          const chip = (label, value, tone, extra) =>
             value === null || value === undefined
               ? ""
-              : `<span class="chip ${value ? tone : "chip--mute"}"${title ? ` title="${Fmt.escapeHtml(title)}"` : ""}>${label} ${Fmt.escapeHtml(
+              : `<span class="chip ${value ? tone : "chip--mute"}"${extra?.title ? ` title="${Fmt.escapeHtml(extra.title)}"` : ""}>${label} ${Fmt.escapeHtml(
                   value,
-                )}</span>`;
+                )}${extra?.text ? ` · ${Fmt.escapeHtml(extra.text)}` : ""}</span>`;
           const chips = [
-            chip("状态", activity.state, "chip--mute", activity.sinceMs ? `自 ${Fmt.dateTime(activity.sinceMs)} 起没变过` : ""),
-            chip("等待原因", activity.waitReason, "chip--warn"),
-            chip("未达标原因", activity.ineligibleReason, "chip--bad"),
+            chip("状态", activity.state, "chip--mute", {
+              text: activity.stateLabel,
+              title: activity.sinceMs ? `自 ${Fmt.dateTime(activity.sinceMs)} 起没变过` : "",
+            }),
+            chip("等待原因", activity.waitReason, "chip--warn", { text: activity.waitReasonLabel }),
+            chip("未达标原因", activity.ineligibleReason, "chip--bad", { text: activity.ineligibleReasonLabel }),
             chip("类型", activity.activityType, "chip--mute"),
           ].join(" ");
           const url = activity.verifyUrl || "";
@@ -255,7 +258,7 @@
       .join("");
   }
 
-  /** 状态文案。state 由服务端按剩余量、到期时间和上游 usableNow 推出；上游状态码原样附在后面 */
+  /** 状态文案。state 由服务端按剩余量、到期时间和上游 usableNow 推出；上游状态码原样附在后面（有标注时附文案） */
   function grantStatus(grant) {
     const fallback = { text: "暂不可用", tone: "chip--mute" };
     const item = {
@@ -268,7 +271,9 @@
     const upstream =
       grant.status === null || grant.status === undefined
         ? ""
-        : ` <span class="cell-name__sub" title="接口返回的原始状态码，含义由上游定义">上游状态 ${Fmt.escapeHtml(grant.status)}</span>`;
+        : ` <span class="cell-name__sub" title="接口返回的原始状态码，含义由上游定义">上游状态 ${Fmt.escapeHtml(grant.status)}${
+            grant.statusLabel ? ` · ${Fmt.escapeHtml(grant.statusLabel)}` : ""
+          }</span>`;
     return `<span class="chip ${item.tone}">${item.text}</span>${upstream}`;
   }
 
