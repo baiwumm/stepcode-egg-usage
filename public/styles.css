@@ -282,6 +282,26 @@ tbody tr:hover {
   flex-direction: column;
 }
 
+/* 有可领活动：墨线换成琥珀色，提示条放在列表最上面 */
+.card.is-live::before {
+  border-color: var(--amber);
+}
+
+.card.is-live {
+  box-shadow: 5px 6px 0 var(--ink-shadow-strong);
+}
+
+.campaigns-live {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--btn-face);
+  border: 1.5px dashed var(--amber);
+  border-radius: var(--radius-sm);
+}
+
 .campaign-item {
   display: flex;
   align-items: center;

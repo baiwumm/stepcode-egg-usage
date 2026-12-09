@@ -131,49 +131,57 @@
     const info = data.campaigns || {};
     const list = info.activities || [];
     const available = info.hasAvailableActivity === true;
+    $("campaigns-card").classList.toggle("is-live", available);
+    document.title = available ? "有可领活动 · StepCode 活动额度看板" : "StepCode 活动额度看板";
     $("campaigns-hint").textContent = available
       ? `上游标记有可领活动 · ${list.length} 个活动 · 状态码由上游定义`
       : list.length > 0
         ? `当前没有可领活动 · ${list.length} 个活动 · 状态码由上游定义`
         : "上游没有返回活动";
 
+    // 有可领活动时列表最上面放一条提示（空态也放）
+    const liveStrip = available ? `<div class="campaigns-live">上游标记现在有可领活动，领取后点「刷新」查看</div>` : "";
+
     const box = $("campaigns-list");
     if (list.length === 0) {
-      box.innerHTML = `<div class="empty" style="padding:26px">
+      box.innerHTML = `${liveStrip}<div class="empty" style="padding:26px">
         ${EMPTY_DOODLE}
         <div class="empty__sub">接口没有返回活动列表。有新活动时这里会列出活动系列、上游状态码与领取入口。</div>
       </div>`;
       return;
     }
 
-    box.innerHTML = list
-      .map((activity) => {
-        const chips = [];
-        if (activity.state !== null && activity.state !== undefined) {
-          chips.push(`<span class="chip chip--mute">状态 ${Fmt.escapeHtml(activity.state)}</span>`);
-        }
-        if (activity.waitReason) {
-          chips.push(`<span class="chip chip--warn">等待原因 ${Fmt.escapeHtml(activity.waitReason)}</span>`);
-        }
-        if (activity.ineligibleReason) {
-          chips.push(`<span class="chip chip--bad">未达标原因 ${Fmt.escapeHtml(activity.ineligibleReason)}</span>`);
-        }
-        const url = activity.verifyUrl || "";
-        const link = /^https?:\/\//i.test(url)
-          ? `<a class="campaign-item__link" href="${Fmt.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">领取入口 ↗</a>`
-          : "";
-        const templates = (activity.pageTemplates || []).length
-          ? `<span class="campaign-item__meta">${activity.pageTemplates.length} 个活动页</span>`
-          : "";
-        return `<div class="campaign-item">
+    box.innerHTML =
+      liveStrip +
+      list
+        .map((activity) => {
+          // 状态码一律原样展示（包括 0）；非 0 的等待 / 未达标原因沿用警示色
+          const chip = (label, value, tone) =>
+            value === null || value === undefined
+              ? ""
+              : `<span class="chip ${value ? tone : "chip--mute"}">${label} ${Fmt.escapeHtml(value)}</span>`;
+          const chips = [
+            chip("状态", activity.state, "chip--mute"),
+            chip("等待原因", activity.waitReason, "chip--warn"),
+            chip("未达标原因", activity.ineligibleReason, "chip--bad"),
+            chip("类型", activity.activityType, "chip--mute"),
+          ].join(" ");
+          const url = activity.verifyUrl || "";
+          const link = /^https?:\/\//i.test(url)
+            ? `<a class="campaign-item__link" href="${Fmt.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">领取入口 ↗</a>`
+            : "";
+          const templates = (activity.pageTemplates || []).length
+            ? `<span class="campaign-item__meta">${activity.pageTemplates.length} 个活动页</span>`
+            : "";
+          return `<div class="campaign-item">
         <div class="campaign-item__main">
           <span class="campaign-item__code">${Fmt.escapeHtml(activity.seriesCode)}</span>
-          <span class="campaign-item__meta">${chips.join(" ")}</span>
+          <span class="campaign-item__meta">${chips}</span>
         </div>
         <div class="campaign-item__side">${link}${templates}</div>
       </div>`;
-      })
-      .join("");
+        })
+        .join("");
   }
 
   /** 活动额度概览：只统计活动发放的额度（当前可用 / 累计领取 / 已用 / 已过期未用） */

@@ -413,7 +413,7 @@ export function buildBurn(days: DailyUsage[], now = Date.now()): BurnView {
 
 ## A6. 可领活动：完整展示上游码，有可领活动时醒目提示
 
-- [ ] A6 已完成
+- [x] A6 已完成
 
 **问题**
 
