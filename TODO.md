@@ -729,6 +729,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 
 > 追加项（操作者 2026-12-09 提出）：顶栏加 GitHub 仓库链接，见提交 `feat: link the GitHub repo from the header`。
 > 追加项二（操作者 2026-12-09 提出）：状态码转中文。从 StepCode 自带界面 bundle（`C:\Program Files\StepCode\resources\server\node_modules\@step-harness\web\dist\public\assets\index-*.js`）核对出活动状态机 `HO={claimable:1,soldOutWait:2,claimed:3,notVerified:4}`、`waitReason===2 → 本批尚未开抢`、`grant.status===2 → 发放完成`，已内置为文案；未收录的码（如当前 state=6、grant.status=4）StepCode 自己的界面也从不引用，保持原样展示，操作者可用 labels.json 补充。见提交 `feat: ship verified status-code labels`。
+> 追加项三（操作者 2026-12-09 问答确认）：明细状态列去掉裸「上游状态 N」——只显示看板判定的中文；有已核实文案的码才附带显示。可领活动区无文案的码显示「状态未知」，原始码进悬停提示。
 
 1. 跑一遍 `npm run check`。
 2. 向操作者汇报：完成了哪几项、哪些还标着「待确认」。已完成的项目可以用 `grep -n "\- \[x\]" TODO.md` 列出来。

@@ -164,22 +164,36 @@
       liveStrip +
       list
         .map((activity) => {
-          // 状态码一律原样展示（包括 0）；labels.json 里有操作者标注时附上文案；非 0 的等待 / 未达标原因沿用警示色
-          const chip = (label, value, tone, extra) =>
-            value === null || value === undefined
-              ? ""
-              : `<span class="chip ${value ? tone : "chip--mute"}"${extra?.title ? ` title="${Fmt.escapeHtml(extra.title)}"` : ""}>${label} ${Fmt.escapeHtml(
-                  value,
-                )}${extra?.text ? ` · ${Fmt.escapeHtml(extra.text)}` : ""}</span>`;
-          const chips = [
-            chip("状态", activity.state, "chip--mute", {
-              text: activity.stateLabel,
-              title: activity.sinceMs ? `自 ${Fmt.dateTime(activity.sinceMs)} 起没变过` : "",
-            }),
-            chip("等待原因", activity.waitReason, "chip--warn", { text: activity.waitReasonLabel }),
-            chip("未达标原因", activity.ineligibleReason, "chip--bad", { text: activity.ineligibleReasonLabel }),
-            chip("类型", activity.activityType, "chip--mute"),
-          ].join(" ");
+          // 状态码有中文文案（内置或 labels.json）才显示 chip；没有的塞进悬停提示，保持界面干净
+          const chips = [];
+          if (activity.state !== null && activity.state !== undefined) {
+            const hover =
+              (activity.stateLabel
+                ? `上游状态码 ${Fmt.escapeHtml(activity.state)}`
+                : `上游状态码 ${Fmt.escapeHtml(activity.state)}，含义待对照 StepCode 确认`) +
+              (activity.sinceMs ? `；自 ${Fmt.dateTime(activity.sinceMs)} 起没变过` : "");
+            const label = activity.stateLabel
+              ? `状态 ${Fmt.escapeHtml(activity.state)} · ${Fmt.escapeHtml(activity.stateLabel)}`
+              : "状态未知";
+            chips.push(`<span class="chip chip--mute" title="${Fmt.escapeHtml(hover)}">${label}</span>`);
+          }
+          if (activity.waitReason !== null && activity.waitReason !== undefined && activity.waitReason !== 0) {
+            chips.push(
+              `<span class="chip chip--warn">等待原因 ${Fmt.escapeHtml(activity.waitReason)}${
+                activity.waitReasonLabel ? ` · ${Fmt.escapeHtml(activity.waitReasonLabel)}` : ""
+              }</span>`,
+            );
+          }
+          if (activity.ineligibleReason !== null && activity.ineligibleReason !== undefined && activity.ineligibleReason !== 0) {
+            chips.push(
+              `<span class="chip chip--bad">未达标原因 ${Fmt.escapeHtml(activity.ineligibleReason)}${
+                activity.ineligibleReasonLabel ? ` · ${Fmt.escapeHtml(activity.ineligibleReasonLabel)}` : ""
+              }</span>`,
+            );
+          }
+          if (activity.activityType !== null && activity.activityType !== undefined) {
+            chips.push(`<span class="chip chip--mute">类型 ${Fmt.escapeHtml(activity.activityType)}</span>`);
+          }
           const url = activity.verifyUrl || "";
           const link = /^https?:\/\//i.test(url)
             ? `<a class="campaign-item__link" href="${Fmt.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">领取入口 ↗</a>`
@@ -258,7 +272,7 @@
       .join("");
   }
 
-  /** 状态文案。state 由服务端按剩余量、到期时间和上游 usableNow 推出；上游状态码原样附在后面（有标注时附文案） */
+  /** 状态文案。state 由服务端按剩余量、到期时间和上游 usableNow 推出；有已核实文案的码才附在后面 */
   function grantStatus(grant) {
     const fallback = { text: "暂不可用", tone: "chip--mute" };
     const item = {
@@ -268,12 +282,11 @@
       scheduled: { text: `${Fmt.relativeDays(grant.nextUsableAtMs)}可用`, tone: "chip--warn" },
       unavailable: fallback,
     }[grant.state] ?? fallback;
+    // 只有拿得到中文文案（内置或 labels.json）的码才显示，避免裸数字干扰
     const upstream =
-      grant.status === null || grant.status === undefined
+      grant.status === null || grant.status === undefined || !grant.statusLabel
         ? ""
-        : ` <span class="cell-name__sub" title="接口返回的原始状态码，含义由上游定义">上游状态 ${Fmt.escapeHtml(grant.status)}${
-            grant.statusLabel ? ` · ${Fmt.escapeHtml(grant.statusLabel)}` : ""
-          }</span>`;
+        : ` <span class="cell-name__sub" title="接口返回的状态码，文案含义见 README">状态 ${Fmt.escapeHtml(grant.statusLabel)}</span>`;
     return `<span class="chip ${item.tone}">${item.text}</span>${upstream}`;
   }
 

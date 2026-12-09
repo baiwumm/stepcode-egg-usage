@@ -40,7 +40,8 @@ node src/cli.ts once --dry-run # 只做配置与端口检查，不请求额度�
 | grant.status | 2 | 发放完成 |
 
 界面显示「状态 1 · 可领取」这样的形式。**未收录的码**（如当前出现的 `campaign.state=6`）StepCode 自己的
-界面也从不引用，含义未知，看板原样展示数字、不猜。
+界面也从不引用，含义未知，看板不做猜测：明细状态列只显示看板判定的中文（已用完 / 已过期 / 可用等），
+可领活动区显示「状态未知」并把原始码放进悬停提示。
 
 你可以对照 StepCode 界面补充或覆盖：编辑 `%APPDATA%\StepCodeUsageDashboard\labels.json`
 （操作者的值优先于内置）：
