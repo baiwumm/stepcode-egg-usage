@@ -92,7 +92,7 @@
                   <th scope="col" class="num">剩余</th>
                   <th scope="col">到期</th>
                   <th scope="col">状态</th>
-                  <th scope="col" title="本地快照第一次看到这笔额度的时间；上游没有领取时间字段">首次观测（本地）</th>
+                  <th scope="col" title="看板第一次看到这笔额度的时间。写『启用前已有』的，在看板启用前就存在，实际领取时间更早；上游没有领取时间字段">看板首次看到</th>
                 </tr>
               </thead>
               <tbody id="grants-body"></tbody>
@@ -126,7 +126,7 @@
         </article>
       </section>
 
-      <section class="section split" aria-label="走势与领取时间线">
+      <section class="section split" aria-label="走势与出现记录">
         <article class="card panel">
           <div class="panel__head">
             <h2 class="panel__title">活动额度剩余走势</h2>
@@ -136,8 +136,8 @@
         </article>
         <article class="card panel">
           <div class="panel__head">
-            <h2 class="panel__title">领取时间线</h2>
-            <span class="panel__hint" id="timeline-hint">来自本地快照</span>
+            <h2 class="panel__title">额度出现记录</h2>
+            <span class="panel__hint" id="timeline-hint">看板首次看到每笔额度的时刻，不是领取时间</span>
           </div>
           <div class="timeline" id="timeline"></div>
         </article>

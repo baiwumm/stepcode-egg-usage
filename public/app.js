@@ -278,7 +278,9 @@
         )}</td>
         <td>${expiryCell(grant)}</td>
         <td>${grantStatus(grant)}</td>
-        <td class="cell-name__sub" title="本地快照第一次看到这笔额度的时间，不是接口字段">${grant.firstSeenMs ? Fmt.dateTime(grant.firstSeenMs) : "首次观测中"}</td>
+        <td class="cell-name__sub" title="看板第一次看到这笔额度的时间，不是领取时间">${
+          grant.preExisting ? "启用前已有" : grant.firstSeenMs ? Fmt.dateTime(grant.firstSeenMs) : "首次观测中"
+        }</td>
       </tr>`,
       )
       .join("");
@@ -335,29 +337,56 @@
     });
   }
 
+  /** 额度出现记录：时间是看板首次看到该笔额度的时刻，不是领取时间（上游没有领取时间字段） */
   function renderTimeline(data) {
-    const events = data.claimTimeline || [];
+    const events = data.appearances || [];
     const box = $("timeline");
+    const limitNote = events.length >= 60 ? " · 只显示最近 60 条" : "";
     $("timeline-hint").textContent = data.meta?.observationCount
-      ? `${data.meta.observationCount} 次观测 · 时间是首次观测到该笔的时刻`
-      : "来自本地快照";
+      ? `${data.meta.observationCount} 次观测 · 时间是看板首次看到该笔额度的时刻，不是领取时间${limitNote}`
+      : `来自本地快照${limitNote}`;
     if (events.length === 0) {
-      box.innerHTML = `<div class="empty" style="padding:28px">${EMPTY_DOODLE}<div class="empty__sub">还没有快照记录。每次刷新都会记一笔，这里会列出每笔活动额度的首次出现时间（≈ 领取时间）。</div></div>`;
+      box.innerHTML = `<div class="empty" style="padding:28px">${EMPTY_DOODLE}<div class="empty__sub">还没有记录。之后新出现的额度会列在这里，并给出出现的时间段。</div></div>`;
       return;
     }
-    box.innerHTML = events
-      .slice(0, 12)
-      .map(
-        (event) => `<div class="tl-item">
+
+    const expiryText = (expireAtMs) => {
+      if (!expireAtMs) return "无到期时间";
+      return expireAtMs <= Date.now() ? `已于 ${Fmt.dateOnly(expireAtMs)} 过期` : `${Fmt.dateOnly(expireAtMs)} 到期`;
+    };
+    const preExisting = events.filter((event) => event.preExisting);
+    const appeared = events.filter((event) => !event.preExisting);
+
+    const cards = appeared.map((event) => {
+      // 两次观测间隔不到 1 分钟时，区间没有信息量
+      const when = !event.prevObsAtMs
+        ? `首次看到 ${Fmt.dateTime(event.firstSeenMs)}`
+        : event.firstSeenMs - event.prevObsAtMs < 60_000
+          ? "在不到 1 分钟的两次观测之间出现"
+          : `在 ${Fmt.dateTime(event.prevObsAtMs)} ～ ${Fmt.dateTime(event.firstSeenMs)} 之间出现`;
+      return `<div class="tl-item">
         <div class="tl-item__top">
           <span class="tl-item__time">${Fmt.dateTime(event.firstSeenMs)}</span>
           <span class="tl-item__amount">+${Fmt.credits(event.creditTotal)}</span>
         </div>
         <div class="tl-item__name">${Fmt.escapeHtml(event.name)}</div>
-        <div class="tl-item__sub">${event.expireAtMs ? `到期 ${Fmt.dateOnly(event.expireAtMs)}` : "无到期时间"} · 首次观测</div>
-      </div>`,
-      )
-      .join("");
+        <div class="tl-item__sub">${when} · ${expiryText(event.expireAtMs)}</div>
+      </div>`;
+    });
+
+    // 看板启用前就存在的归成一张卡：它们的「首次观测」只是启动时刻，逐条列会被读成一次领取
+    if (preExisting.length > 0) {
+      const total = preExisting.reduce((sum, event) => sum + event.creditTotal, 0);
+      const codes = preExisting.map((event) => event.seriesCode).join(", ");
+      cards.push(`<div class="tl-item" title="${Fmt.escapeHtml(codes)}">
+        <div class="tl-item__top">
+          <span class="tl-item__amount">共 ${Fmt.compact(total)}</span>
+        </div>
+        <div class="tl-item__name">看板启用前已有 · ${Fmt.count(preExisting.length)} 笔</div>
+        <div class="tl-item__sub">领取时间不晚于 ${Fmt.dateTime(data.meta?.firstObservedAtMs)}，实际更早</div>
+      </div>`);
+    }
+    box.innerHTML = cards.join("");
   }
 
   function renderFoot(data) {

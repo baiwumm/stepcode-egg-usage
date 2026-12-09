@@ -228,6 +228,26 @@ test("grant 行按可用优先排序，过期排最后", () => {
   assert.equal(rows[0]?.firstSeenMs, 1001);
 });
 
+test("首次观测不晚于看板首次落库的额度标为启用前已有", () => {
+  const parsed = parseGrants({
+    status: 1,
+    grants: [
+      { seriesCode: "a", name: "", creditTotal: "100" },
+      { seriesCode: "b", name: "", creditTotal: "100" },
+    ],
+  });
+  const firstSeen = new Map([
+    [parsed.grants[0]!.key, { firstSeenMs: 1_000 }],
+    [parsed.grants[1]!.key, { firstSeenMs: 5_000 }],
+  ]);
+  const now = Date.now();
+  const rows = buildGrantRows(parsed.grants, firstSeen, now, 1_000);
+  assert.equal(rows.find((row) => row.seriesCode === "a")?.preExisting, true);
+  assert.equal(rows.find((row) => row.seriesCode === "b")?.preExisting, false);
+  // 没传首次观测时刻时不打标
+  assert.equal(buildGrantRows(parsed.grants, firstSeen, now)[0]?.preExisting, undefined);
+});
+
 test("日均消耗与今日消耗", () => {
   const now = new Date("2026-12-08T12:00:00").getTime();
   const days = [

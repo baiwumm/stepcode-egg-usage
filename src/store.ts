@@ -27,13 +27,17 @@ export interface HistoryPoint {
   campaignResidual?: number;
 }
 
-export interface ClaimEvent {
+export interface AppearanceEvent {
   grantKey: string;
   name: string;
   seriesCode: string;
   creditTotal: number;
   expireAtMs?: number;
   firstSeenMs: number;
+  /** 看板第一次落库的观测里就已经有这笔：实际出现时间更早，只能给上界 */
+  preExisting: boolean;
+  /** 这笔出现之前的上一次观测时刻，用来表达「两次观测之间」 */
+  prevObsAtMs?: number;
 }
 
 export interface StoreMeta {
@@ -76,6 +80,11 @@ create table if not exists daily_usage (
 );
 
 create index if not exists idx_obs_at on obs (at_ms);
+
+create table if not exists store_meta (
+  key text primary key,
+  value text not null
+);
 `;
 
 function toNumberOrNull(value: number | undefined): number | null {
@@ -84,7 +93,7 @@ function toNumberOrNull(value: number | undefined): number | null {
 
 /**
  * 本地快照库。存的是额度数字与活动名，没有任何凭证。
- * 「grant 首次观测时间 ≈ 领取时间」就是靠 grant_obs.first_seen_ms 得来的。
+ * grant_obs.first_seen_ms 是看板第一次看到这笔额度的时刻，不是领取时间。
  */
 export class SnapshotStore {
   private readonly db: DatabaseSync;
@@ -101,6 +110,15 @@ export class SnapshotStore {
     const { atMs, pools, grants, daily } = observation;
     this.db.exec("begin");
     try {
+      // 首次观测时刻只写一次；老库迁移时沿用 obs 里最早的记录
+      this.db
+        .prepare(
+          `insert into store_meta (key, value)
+           values ('first_observed_at_ms', cast(coalesce((select min(at_ms) from obs), ?) as text))
+           on conflict(key) do nothing`,
+        )
+        .run(atMs);
+
       this.db
         .prepare(
           `insert into obs (at_ms, subscription_total, subscription_remaining, topup_total, topup_remaining,
@@ -196,14 +214,18 @@ export class SnapshotStore {
     return map;
   }
 
-  /** 领取时间线：按首次观测时间倒序。 */
-  claimTimeline(limit = 60): ClaimEvent[] {
+  /** 额度出现记录：按首次观测时间倒序。 */
+  appearances(limit = 60): AppearanceEvent[] {
     const rows = this.db
       .prepare(
-        `select grant_key, series_code, name, credit_total, expire_at, first_seen_ms
-         from grant_obs order by first_seen_ms desc, credit_total desc limit ?`,
+        `select g.grant_key, g.series_code, g.name, g.credit_total, g.expire_at, g.first_seen_ms,
+                (select max(o.at_ms) from obs o where o.at_ms < g.first_seen_ms) as prev_obs_ms
+           from grant_obs g
+          order by g.first_seen_ms desc, g.credit_total desc
+          limit ?`,
       )
       .all(limit) as Array<Record<string, number | string | null>>;
+    const firstObservedAtMs = this.meta().firstObservedAtMs;
     return rows.map((row) => ({
       grantKey: String(row.grant_key),
       seriesCode: String(row.series_code),
@@ -211,17 +233,23 @@ export class SnapshotStore {
       creditTotal: Number(row.credit_total),
       ...(row.expire_at !== null ? { expireAtMs: Number(row.expire_at) } : {}),
       firstSeenMs: Number(row.first_seen_ms),
+      preExisting: firstObservedAtMs !== undefined && Number(row.first_seen_ms) <= firstObservedAtMs,
+      ...(row.prev_obs_ms !== null ? { prevObsAtMs: Number(row.prev_obs_ms) } : {}),
     }));
   }
 
   meta(): StoreMeta {
+    const pinned = this.db
+      .prepare("select value from store_meta where key = 'first_observed_at_ms'")
+      .get() as { value: string } | undefined;
     const row = this.db
       .prepare("select count(*) as count, min(at_ms) as firstAt, max(at_ms) as lastAt from obs")
       .get() as Record<string, number | null>;
     const count = Number(row.count ?? 0);
+    const firstAt = pinned ? Number(pinned.value) : row.firstAt !== null ? Number(row.firstAt) : undefined;
     return {
       observationCount: count,
-      ...(row.firstAt !== null ? { firstObservedAtMs: Number(row.firstAt) } : {}),
+      ...(firstAt !== undefined && Number.isFinite(firstAt) ? { firstObservedAtMs: firstAt } : {}),
       ...(row.lastAt !== null ? { lastObservedAtMs: Number(row.lastAt) } : {}),
     };
   }

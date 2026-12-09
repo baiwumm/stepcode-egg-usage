@@ -31,7 +31,7 @@ import {
   type UsageStats,
   type WindowView,
 } from "./aggregate.ts";
-import type { ClaimEvent, HistoryPoint, SnapshotStore } from "./store.ts";
+import type { AppearanceEvent, HistoryPoint, SnapshotStore } from "./store.ts";
 
 export type ConnectionState =
   | "connected"
@@ -98,7 +98,7 @@ export interface DashboardState {
   };
   /** 按近 7 日均耗估算的活动额度可用天数（估算值，不参与额度口径） */
   campaignDaysLeft?: number;
-  claimTimeline: ClaimEvent[];
+  appearances: AppearanceEvent[];
   remainingHistory: HistoryPoint[];
   meta: {
     generatedAtMs: number;
@@ -170,7 +170,7 @@ export class StepCodeService {
       grantBatches: [],
       grantsMeta: { upstreamStatus: null },
       campaigns: { hasAvailableActivity: false, upstreamStatus: null, activities: [] },
-      claimTimeline: this.store.claimTimeline(),
+      appearances: this.store.appearances(),
       remainingHistory: this.store.remainingHistory(),
       meta: {
         generatedAtMs: Date.now(),
@@ -407,7 +407,7 @@ export class StepCodeService {
     }
 
     const refreshedFirstSeen = this.store.firstSeenMap();
-    const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now);
+    const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now, this.store.meta().firstObservedAtMs);
     const burn = buildBurn(dashboard?.usage.days ?? [], now);
     const campaignDaysLeft = daysOfSupply(campaign?.residual, burn.avg7);
     const combined = combinedRemaining(pools);
@@ -461,7 +461,7 @@ export class StepCodeService {
             }
           : {}),
       },
-      claimTimeline: this.store.claimTimeline(),
+      appearances: this.store.appearances(),
       remainingHistory: this.store.remainingHistory(),
       meta: {
         generatedAtMs: now,

@@ -115,10 +115,10 @@ export interface GrantRow {
   usableNow: boolean;
   expired: boolean;
   usageRuleDesc?: string;
-  /** 看板首次观测到这笔 grant 的时间，≈ 领取时间（观测值，非接口字段） */
+  /** 看板首次观测到这笔 grant 的时间（观测值，非接口字段，不是领取时间） */
   firstSeenMs?: number;
-  /** 首次观测到现在，剩余是否变少了 */
-  touched: boolean;
+  /** 看板第一次落库的观测里就已经有这笔 */
+  preExisting?: boolean;
 }
 
 export interface BurnView {
@@ -303,10 +303,12 @@ export function buildGrantRows(
   grants: Grant[],
   firstSeen: Map<string, { firstSeenMs: number }>,
   now = Date.now(),
+  firstObservedAtMs?: number,
 ): GrantRow[] {
   return grants
     .map((grant) => {
       const seen = firstSeen.get(grant.key);
+      const expired = grant.expireAtMs !== undefined && grant.expireAtMs <= now;
       const remainingPercent =
         remainingPercentOf(grant.creditTotal, grant.creditResidual) ??
         Math.min(100, Math.max(0, ((grant.creditTotal - grant.creditUsed) / (grant.creditTotal || 1)) * 100));
@@ -321,10 +323,10 @@ export function buildGrantRows(
         ...(grant.expireAtMs !== undefined ? { expireAtMs: grant.expireAtMs } : {}),
         ...(grant.nextUsableAtMs !== undefined ? { nextUsableAtMs: grant.nextUsableAtMs } : {}),
         usableNow: grant.usableNow,
-        expired: grant.expireAtMs !== undefined && grant.expireAtMs <= now,
+        expired,
         ...(grant.usageRuleDesc !== undefined ? { usageRuleDesc: grant.usageRuleDesc } : {}),
         ...(seen ? { firstSeenMs: seen.firstSeenMs } : {}),
-        touched: grant.creditUsed > 0,
+        ...(seen && firstObservedAtMs !== undefined ? { preExisting: seen.firstSeenMs <= firstObservedAtMs } : {}),
       } satisfies GrantRow;
     })
     .sort((left, right) => {

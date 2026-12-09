@@ -44,7 +44,7 @@ test("首次观测时间只写一次，后续刷新不覆盖", () => {
   assert.equal(firstSeen.get("campaign-a|1767225600000|1000")?.firstSeenMs, 1_000);
   assert.equal(firstSeen.get("campaign-a|1767225600000|1000")?.lastSeenMs, 2_000);
 
-  const timeline = db.claimTimeline();
+  const timeline = db.appearances();
   assert.equal(timeline.length, 1);
   assert.equal(timeline[0]?.creditTotal, 1000);
   assert.equal(timeline[0]?.firstSeenMs, 1_000);
@@ -67,7 +67,7 @@ test("同一 grant 键重复写入不会产生重复行", () => {
   for (const atMs of [1_000, 2_000, 3_000]) {
     db.record({ atMs, pools: {}, grants: [grant()], daily: [] });
   }
-  assert.equal(db.claimTimeline().length, 1);
+  assert.equal(db.appearances().length, 1);
   assert.equal(db.meta().observationCount, 3);
   db.close();
 });
@@ -80,6 +80,8 @@ test("裁剪保留最近窗口", () => {
   db.record({ atMs: now, pools: {}, grants: [], daily: [] });
   db.prune(400, now);
   assert.equal(db.meta().observationCount, 2);
+  // obs 被裁剪后，首次观测时刻不变
+  assert.equal(db.meta().firstObservedAtMs, now - 500 * 86_400_000);
   db.close();
 });
 
@@ -91,5 +93,37 @@ test("daily_usage 按日期 upsert，不重复累加", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.calls, 4);
   assert.equal(rows[0]?.credit, 44);
+  db.close();
+});
+
+test("首次观测里已有的额度标为启用前已存在，之后出现的带上一段观测时间", () => {
+  const db = store();
+  db.record({ atMs: 1_000, pools: {}, grants: [grant()], daily: [] });
+  db.record({
+    atMs: 5_000,
+    pools: {},
+    grants: [grant(), grant({ key: "campaign-b|0|2000", seriesCode: "campaign-b", name: "活动 B", creditTotal: 2000 })],
+    daily: [],
+  });
+  assert.equal(db.meta().firstObservedAtMs, 1_000);
+  const events = db.appearances();
+  assert.equal(events.length, 2);
+  const byCode = new Map(events.map((event) => [event.seriesCode, event]));
+  // 活动 A 在看板第一次落库时就已经存在：只能给出「不晚于」的上界
+  assert.equal(byCode.get("campaign-a")?.preExisting, true);
+  assert.equal(byCode.get("campaign-a")?.prevObsAtMs, undefined);
+  // 活动 B 是两次观测之间新出现的
+  assert.equal(byCode.get("campaign-b")?.preExisting, false);
+  assert.equal(byCode.get("campaign-b")?.prevObsAtMs, 1_000);
+  db.close();
+});
+
+test("老库迁移沿用最早的观测", () => {
+  const db = store();
+  db.record({ atMs: 1_000, pools: {}, grants: [grant()], daily: [] });
+  // 模拟没有 store_meta 记录的老库
+  db["db"].exec("delete from store_meta");
+  db.record({ atMs: 9_000, pools: {}, grants: [grant()], daily: [] });
+  assert.equal(db.meta().firstObservedAtMs, 1_000);
   db.close();
 });
