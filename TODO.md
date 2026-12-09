@@ -649,6 +649,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 ## D1. 明细表未过期的额度改为「快到期在前」
 
 - [ ] D1 已完成
+- 待确认：等操作者决策，未动手。
 
 - **现状与冲突**：`AGENTS.md` 第 7 条和 README「额度口径」都写「明细按到期时间倒序」。未过期的额度里，晚到期的排在前面，最该先用的沉在最后；而批次表（`buildGrantBatches`）是快到期的在前，两张表方向相反。
 - **改法**：`buildGrantRows` 排序里，未过期的两笔之间把 `right.expireAtMs - left.expireAtMs` 改成 `left.expireAtMs - right.expireAtMs`。可用优先、过期沉底、无到期时间最后，这三条不变。
@@ -659,6 +660,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 ## D2. 「领取批次」改名「到期批次」
 
 - [ ] D2 已完成
+- 待确认：等操作者决策，未动手。
 
 - **冲突**：`AGENTS.md` 第 7 条用的是「领取批次」。归并的依据是到期时间，上游没有领取时间，这个名字会让人以为它们是一起领的。
 - **改法**：只改文案，逻辑和变量名（`grantBatches`、`GrantBatch`、`buildGrantBatches`）不动。要改的位置：`public/index.html` 的标题「领取批次」；`public/app.js` 里 `renderBatches` 上方的注释；README 三处；`AGENTS.md` 第 7 条一处；两个测试文件里带「领取批次」的用例名。
@@ -667,6 +669,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 ## D3. 「还能用几天」改用活动额度自身的消耗速度
 
 - [ ] D3 已完成
+- 待确认：等操作者决策，未动手。
 
 - **冲突**：`AGENTS.md` 第 7 条写明「还能用几天 = 当前可用 ÷ 近 7 日均耗」。现在的均耗是全部额度的总消耗，而某一笔消耗冲的是哪个池并不可知。
 - **设计**（动手前先和操作者对一遍）：
@@ -680,6 +683,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 ## D4. 手动刷新给 `grants` 和 `credit-campaigns` 也带 `fresh=1`
 
 - [ ] D4 已完成
+- 待确认：等操作者决策，未动手。
 
 - **现状**：只有 `plan/usage` 带 `fresh=1`，另外两个接口从不带。如果上游对它们也有 60 秒缓存，刚领完活动点刷新会看到旧数据。
 - **先确认**：上游对这两个接口是否有缓存。可以领一次活动后立刻点刷新，看旧数据是否残留到下一次刷新。没有缓存就不必做。
@@ -690,6 +694,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 ## D5. 状态码的本地标注文件
 
 - [ ] D5 已完成
+- 待确认：等操作者决策，未动手。
 
 - **冲突**：`AGENTS.md` 第 4 条写明「配置文件只存路径 / 端口 / 刷新间隔 / 主题」。
 - **设计**：看板数据目录下新增 `labels.json`，只存状态码文案，不含任何凭证：
@@ -706,6 +711,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 ## D6. 删除 `amounts.ts` 里没人用的格式化函数
 
 - [ ] D6 已完成
+- 待确认：等操作者决策，未动手。
 
 - **现状**：`formatCredits`、`formatCompact`、`percent`（连同 `numberFormat`、`trimZero`）没有任何生产代码调用，前端用的是 `public/format.js` 里的一套。它们有一个测试「展示格式化」。
 - **要确认的**：是否打算留作以后复用。不复用就删掉函数、`test/amounts.test.ts` 里对应的 import 和那个用例。
@@ -714,6 +720,7 @@ grants 响应里的 `serverTime` 解析成了 `serverTimeMs`，但没有任何�
 ## D7. 精简 `/api/state` 里前端已经不用的整体用量字段
 
 - [ ] D7 已完成
+- 待确认：等操作者决策，未动手。
 
 - **现状**：`windows`、`usageStats`、`modelBreakdown`、`daily`（365 个点）、`combinedRemaining`、`account` 的明细仍在计算并输出，前端已不展示。对应的 `buildUsageStats`、`buildModelBreakdown`、`buildWindows`、`fillDays` 及其测试也在。
 - **要确认的**：`once --json` 的输出会变小，是否接受。README 明确写了「套餐额度与加油包只作为数据保留在 `/api/state` 里」，这两个池要保留。
