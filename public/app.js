@@ -318,11 +318,14 @@
     }
     body.innerHTML = grants
       .map(
-        (grant) => `<tr>
+        (grant) => {
+          // 接口 name 为空时 parseGrants 会回退成 seriesCode：此时标题直接用「活动 编号」，避免看起来像日期
+          const named = grant.name !== grant.seriesCode;
+          return `<tr>
         <td>
           <div class="cell-name">
-            <span class="cell-name__title">${Fmt.escapeHtml(grant.name)}</span>
-            ${grant.seriesCode !== grant.name ? `<span class="cell-name__sub">${seriesLabel(grant.seriesCode)}</span>` : ""}
+            <span class="cell-name__title">${named ? Fmt.escapeHtml(grant.name) : seriesLabel(grant.seriesCode)}</span>
+            ${named ? `<span class="cell-name__sub">${seriesLabel(grant.seriesCode)}</span>` : ""}
             ${
               grant.usageRuleDesc
                 ? `<span class="cell-name__rule" title="${Fmt.escapeHtml(grant.usageRuleDesc)}">${Fmt.escapeHtml(grant.usageRuleDesc)}</span>`
@@ -340,7 +343,8 @@
         <td class="cell-name__sub" title="看板第一次看到这笔额度的时间，不是领取时间">${
           grant.preExisting ? "启用前已有" : grant.firstSeenMs ? Fmt.dateTime(grant.firstSeenMs) : "首次观测中"
         }</td>
-      </tr>`,
+      </tr>`;
+        },
       )
       .join("");
   }
@@ -371,7 +375,7 @@
                 : `<span class="chip chip--mute">暂不可用</span>`;
         return `<tr>
         <td>${batch.expireAtMs ? expiryCell({ expireAtMs: batch.expireAtMs, expired: batch.expired }) : "无到期时间"}</td>
-        <td class="num" title="${Fmt.escapeHtml(batch.seriesCodes.join(", "))}">${Fmt.count(batch.grantCount)}</td>
+        <td class="num" title="包含：${batch.seriesCodes.map((code) => seriesLabel(code)).join("、")}">${Fmt.count(batch.grantCount)}</td>
         <td class="num">${Fmt.credits(batch.grantedTotal)}</td>
         <td class="num">${Fmt.credits(batch.grantedUsed)}</td>
         <td class="num">${Fmt.credits(batch.remaining)}</td>
@@ -427,13 +431,15 @@
         : event.firstSeenMs - event.prevObsAtMs < 60_000
           ? "在不到 1 分钟的两次观测之间出现"
           : `在 ${Fmt.dateTime(event.prevObsAtMs)} ～ ${Fmt.dateTime(event.firstSeenMs)} 之间出现`;
+      // 名字为空时 name 会回退成 seriesCode：此时名字行直接用「活动 编号」，不再重复
+      const named = event.name !== event.seriesCode;
       return `<div class="tl-item">
         <div class="tl-item__top">
           <span class="tl-item__time">${Fmt.dateTime(event.firstSeenMs)}</span>
           <span class="tl-item__amount">+${Fmt.credits(event.creditTotal)}</span>
         </div>
-        <div class="tl-item__name">${Fmt.escapeHtml(event.name)}</div>
-        <div class="tl-item__sub">${seriesLabel(event.seriesCode)} · ${when} · ${expiryText(event.expireAtMs)}</div>
+        <div class="tl-item__name">${named ? Fmt.escapeHtml(event.name) : seriesLabel(event.seriesCode)}</div>
+        <div class="tl-item__sub">${named ? `${seriesLabel(event.seriesCode)} · ` : ""}${when} · ${expiryText(event.expireAtMs)}</div>
       </div>`;
     });
 
