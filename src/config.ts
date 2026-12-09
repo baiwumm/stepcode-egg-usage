@@ -35,6 +35,43 @@ export function labelsPath(): string {
 }
 
 /**
+ * 状态码内置文案。出处：StepCode 1.0.3 自带仪表盘 bundle
+ * （C:\Program Files\StepCode\resources\server\node_modules\@step-harness\web\dist\public\assets\index-*.js）
+ * 里的活动状态机 `HO={claimable:1,soldOutWait:2,claimed:3,notVerified:4}`、
+ * `waitReason===2 → notOpen（本批尚未开抢）` 与领取反馈 `grant.status===2 → success（发放完成）`。
+ * 只收录 bundle 里有出处的值；未收录的码（如 campaign.state 5/6、grant.status 4）StepCode 自己的界面
+ * 从不引用，含义未知，看板保持原样展示。
+ */
+export const BUILT_IN_LABELS: Record<string, Record<string, Record<string, string>>> = {
+  campaign: {
+    state: { "1": "可领取", "2": "本批已领完", "3": "已领取", "4": "待实名认证" },
+    waitReason: { "2": "本批尚未开抢" },
+  },
+  grant: {
+    status: { "2": "发放完成" },
+  },
+};
+
+/** 合并内置与操作者标注：labels.json 里的值优先。 */
+export function mergeLabels(
+  builtin: Record<string, Record<string, Record<string, string>>>,
+  operator: Record<string, Record<string, Record<string, string>>>,
+): Record<string, Record<string, Record<string, string>>> {
+  const merged: Record<string, Record<string, Record<string, string>>> = {};
+  for (const [kind, fields] of Object.entries(builtin)) {
+    merged[kind] = {};
+    for (const [field, codes] of Object.entries(fields)) merged[kind]![field] = { ...codes };
+  }
+  for (const [kind, fields] of Object.entries(operator)) {
+    merged[kind] ??= {};
+    for (const [field, codes] of Object.entries(fields)) {
+      merged[kind]![field] = { ...merged[kind]![field], ...codes };
+    }
+  }
+  return merged;
+}
+
+/**
  * 读取状态码标注（不存在或格式不对时返回空表，永不抛错）。
  * 形如 { "campaign": { "state": { "6": "已结束" } }, "grant": { "status": { "4": "已失效" } } }
  */

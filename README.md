@@ -25,10 +25,25 @@ node src/cli.ts once --dry-run # 只做配置与端口检查，不请求额度�
 
 `npm start` / `npm run once` 等价；`npm test` 跑 `node --test`，`npm run check` 跑测试 + 干跑。
 
-## 状态码标注（可选）
+## 状态码标注（内置 + 可覆盖）
 
-上游的状态码（活动列表的 `state` / `waitReason` / `ineligibleReason`、grant 的 `status`）是数字，语义由上游定义，
-看板不猜。你可以对照 StepCode 自己的界面，在 `%APPDATA%\StepCodeUsageDashboard\labels.json` 里给码写文案：
+上游的状态码（活动列表的 `state` / `waitReason` / `ineligibleReason`、grant 的 `status`）是数字。其中
+**有出处的部分已内置中文文案**——从 StepCode 1.0.3 自带界面 bundle 里的活动状态机核对而来：
+
+| 字段 | 码 | 文案 |
+| --- | --- | --- |
+| campaign.state | 1 | 可领取 |
+| campaign.state | 2 | 本批已领完 |
+| campaign.state | 3 | 已领取 |
+| campaign.state | 4 | 待实名认证 |
+| campaign.waitReason | 2 | 本批尚未开抢 |
+| grant.status | 2 | 发放完成 |
+
+界面显示「状态 1 · 可领取」这样的形式。**未收录的码**（如当前出现的 `campaign.state=6`）StepCode 自己的
+界面也从不引用，含义未知，看板原样展示数字、不猜。
+
+你可以对照 StepCode 界面补充或覆盖：编辑 `%APPDATA%\StepCodeUsageDashboard\labels.json`
+（操作者的值优先于内置）：
 
 ```json
 {
@@ -37,8 +52,7 @@ node src/cli.ts once --dry-run # 只做配置与端口检查，不请求额度�
 }
 ```
 
-保存后点一次刷新即可生效：界面显示「状态 6 · 已结束」「上游状态 4 · 已失效」。文件不存在或格式不对时
-按无标注处理，码仍原样展示。该文件只存状态码文案，不含任何凭证。
+保存后点一次刷新即可生效。文件不存在或格式不对时按「只有内置文案」处理。该文件只存状态码文案，不含任何凭证。
 
 常用参数：`--port <n>`（看板自身端口，被占用自动 +1）、`--no-open`、`--log <path>`、`--secret <path>`。
 

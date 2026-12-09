@@ -1,5 +1,5 @@
 import { StepCodeClient, StepCodeAuthError } from "./client.ts";
-import { loadLabels, type DashboardConfig } from "./config.ts";
+import { BUILT_IN_LABELS, loadLabels, mergeLabels, type DashboardConfig } from "./config.ts";
 import { createCookie, readSecret, SecretError } from "./stepcode/secret.ts";
 import { resolvePort, type ResolvePortResult } from "./stepcode/ports.ts";
 import {
@@ -394,8 +394,8 @@ export class StepCodeService {
       }
     }
 
-    // labels.json 由操作者手工维护：只存状态码文案，文件缺失或格式不对时为空表
-    const labels = loadLabels();
+    // 状态码文案：内置的是从 StepCode 自带界面 bundle 核对出的已确认语义，labels.json 里操作者的标注优先
+    const labels = mergeLabels(BUILT_IN_LABELS, loadLabels());
     const labelOf = (kind: string, field: string, code: number | null | undefined): string | undefined =>
       code === null || code === undefined ? undefined : labels[kind]?.[field]?.[String(code)];
     const grantStatusLabel = (code: number | null): string | undefined =>
