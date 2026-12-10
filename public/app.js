@@ -394,7 +394,7 @@
     const box = $("timeline");
     const limitNote = events.length >= 60 ? " · 只显示最近 60 条" : "";
     $("timeline-hint").textContent = data.meta?.observationCount
-      ? `${data.meta.observationCount} 次观测 · 和明细的「领取时间」是同一个值：看板首次看到该笔额度的时刻${limitNote}`
+      ? `${data.meta.observationCount} 次观测 · 和明细的「领取时间」是同一个值：看板首次看到每笔额度的时刻${limitNote}`
       : `来自本地快照${limitNote}`;
     if (events.length === 0) {
       box.innerHTML = `<div class="empty" style="padding:28px">${EMPTY_DOODLE}<div class="empty__sub">还没有记录。之后新出现的额度会列在这里，并给出出现的时间段。</div></div>`;

@@ -91,7 +91,7 @@
                   <th scope="col" class="num">剩余</th>
                   <th scope="col" title="上游返回的到期时间（expireAt），精确到秒">有效期至</th>
                   <th scope="col" title="由剩余量、到期时间和上游 usableNow 推出；活动轮次行没有对应额度，显示「未领取」。上游原始状态码在悬停提示里">状态</th>
-                  <th scope="col" title="上游不返回领取时间：这里显示看板第一次看到这笔额度的时刻（近似值，看板没跑就记不到）；看板启用前就有的显示 --">领取时间</th>
+                  <th scope="col" title="上游不返回领取时间：这里显示看板第一次看到这笔额度的时刻（近似值，看板没跑就记不到）；看板启用前就有的显示 --，快照写入失败那一轮也会短暂显示 --">领取时间</th>
                 </tr>
               </thead>
               <tbody id="grants-body"></tbody>
