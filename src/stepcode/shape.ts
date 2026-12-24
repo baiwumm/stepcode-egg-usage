@@ -188,8 +188,9 @@ function parseBalance(value: unknown): PlanDashboard["balance"] | undefined {
 export function parsePlanUsage(raw: unknown): PlanUsageResponse {
   const root = asRecord(raw);
   if (!root) throw new ShapeError("/api/v1/account/plan/usage 返回结构异常（不是对象）");
-  const status = asString(root.status) ?? "unavailable";
   const dashboardRaw = asRecord(root.dashboard);
+  // StepCode 1.1.1 起 plan/usage 不再带 status，只返回 dashboard；有 dashboard 就当作 ready
+  const status = asString(root.status) ?? (dashboardRaw ? "ready" : "unavailable");
   if (status !== "ready" || !dashboardRaw) return { status };
 
   const usage = asRecord(dashboardRaw.usage) ?? {};

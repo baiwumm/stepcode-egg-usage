@@ -182,6 +182,8 @@ test/               node --test；fixtures/ 里既有构造样例，也有真实
 ## 已知限制
 
 - 依赖「日志 + secret 文件」这套本机机制；StepCode 改成别的认证方式就需要适配（改动集中在 `secret.ts` + `ports.ts`）。
+- StepCode 1.1.1 实测 `/api/v1/account/plan/usage` 不再带顶层 `status`，只有 `dashboard`；看板按 `dashboard` 是否存在判定为 `ready`，
+  旧版仍按 `status` 判断（`expired` / `unavailable`）。
 - 建立快照之前的历史领取时间与每日剩余只能给近似，不能精确回溯。
 - 上游没有额度流水接口，所以「某一笔消耗冲的是哪个池」不可知，只能给池级汇总。
 - 活动额度的 `status` / `usableNow`、活动列表的 `state` / `waitReason` / `ineligibleReason` 语义都由上游定义，

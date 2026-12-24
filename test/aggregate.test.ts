@@ -39,6 +39,14 @@ test("expired / unavailable 状态不带 dashboard 也不抛错", () => {
   assert.throws(() => parsePlanUsage(null), ShapeError);
 });
 
+test("plan/usage 缺少顶层 status 时以 dashboard 存在为准（StepCode 1.1.1 起不再带 status）", () => {
+  const stripped = { ...(read("real-plan-usage.json") as Record<string, unknown>) };
+  delete stripped.status;
+  const parsed = parsePlanUsage(stripped);
+  assert.equal(parsed.status, "ready");
+  assert.match(parsed.dashboard!.usage.days[0]!.date, /^\d{4}-\d{2}-\d{2}$/u);
+});
+
 test("grants：字符串与小数金额被解析为数字，同活动多期不冲突", () => {
   const parsed = parseGrants(read("grants.json"));
   assert.equal(parsed.upstreamStatus, 1);
