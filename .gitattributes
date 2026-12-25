@@ -1,0 +1,14 @@
+# 所有文本文件统一按 LF 入库与检出（Node + Git Bash 跨平台一致，避免 CRLF 噪声）
+* text=auto eol=lf
+
+# 字体与图片等二进制文件不做换行转换
+*.woff2 binary
+*.woff binary
+*.ttf binary
+*.otf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
