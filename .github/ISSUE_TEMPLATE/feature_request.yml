@@ -18,7 +18,7 @@ body:
         - 数据与口径（汇总、排序、天数估算、状态文案）
         - 连接与端口探活
         - 快照库与历史（data.db）
-        - CLI（once / --json / --dry-run）
+        - CLI（once / --record / --json / --dry-run）
         - 可领活动
         - 文档
         - 其他

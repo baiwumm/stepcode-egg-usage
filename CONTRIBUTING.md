@@ -48,6 +48,7 @@ for f in public/*.js; do node --check "$f"; done
 - **不猜语义**：上游状态码没有可靠出处就不翻译，已核实文案见 `src/config.ts` 的 `BUILT_IN_LABELS`
 - **fixtures 是真源**：`test/fixtures/real-*.json` 是真实响应样本，禁止为了让测试通过而修改
 - **文档同步**：行为、口径、参数变了就回写 `README.md` 与 `AGENTS.md`
+- **换行规范**：`.gitattributes` 已强制所有文本文件以 LF 入库和检出（字体与图片按 `binary` 处理），编辑器请保存为 LF，避免 CRLF 转换噪音
 
 ## 报告问题
 
