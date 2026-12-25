@@ -109,3 +109,28 @@ test("resolvePort：日志不存在时给出 no-log", async () => {
   const resolved = await resolvePort({ logPath: join(import.meta.dirname, "fixtures", "missing.log"), cookie: "c" });
   assert.equal(resolved.reason, "no-log");
 });
+
+test("探活：未知路径返回 200（如 SPA fallback）不判为 StepCode 命中，只有 404 才算 ok", async () => {
+  assert.equal(await probePort(1234, { cookie: "c", fetchImpl: fakeFetch(200) }), "closed");
+  assert.equal(await probePort(1234, { cookie: "c", fetchImpl: fakeFetch(204) }), "closed");
+  assert.equal(await probePort(1234, { cookie: "c", fetchImpl: fakeFetch(404) }), "ok");
+});
+
+test("resolvePort：preferredPort 排在日志候选之前，但显式 portOverride 仍最优先", async () => {
+  const calls: number[] = [];
+  const fetchImpl = (async (input: string | URL) => {
+    const port = Number(String(input).match(/:(\d+)\//u)?.[1]);
+    calls.push(port);
+    return new Response("{}", { status: 404 });
+  }) as unknown as typeof fetch;
+  const resolved = await resolvePort({
+    logPath: fixture("web-server.log"),
+    cookie: "cookie",
+    portOverride: 9001,
+    preferredPort: 9002,
+    fetchImpl,
+  });
+  assert.equal(resolved.port, 9001);
+  assert.deepEqual(resolved.candidates.slice(0, 4), [9001, 9002, 8089, 2754]);
+  assert.deepEqual(calls, [9001]);
+});

@@ -184,3 +184,198 @@ test("先成功后过期：保留上一次的套餐数据，只降级状态", as
     true,
   );
 });
+
+test("畸形 HTTP 200 不再静默清零：保留旧 grants、标 stale 与旧 grantsUpdatedAtMs，partial 轮不伪造 grants 观测", async (t) => {
+  const env = makeEnv(t);
+  let mode: "ok" | "malformed200" | "grants500" = "ok";
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = urlOf(input);
+    if (isProbe(url)) return new Response("{}", { status: 404 });
+    if (mode === "malformed200") {
+      if (url.pathname.endsWith("/plan/usage")) return json({ status: "ready" }); // ready 却无 dashboard
+      if (url.pathname.endsWith("/grants")) return json({ status: 1 }); // 缺 grants 数组
+      return json({ status: 1, activities: null });
+    }
+    if (mode === "grants500" && url.pathname.endsWith("/grants")) {
+      return new Response("boom", { status: 500 });
+    }
+    return json(byEndpoint(url));
+  };
+
+  const service = new StepCodeService(env.config, env.store, { fetchImpl });
+  const s1 = await service.refresh({ fresh: true });
+  assert.equal(s1.grants.length, 14);
+  assert.equal(s1.grantsFresh, true);
+  assert.equal(typeof s1.grantsUpdatedAtMs, "number");
+  assert.equal(s1.initializing, false);
+
+  mode = "malformed200";
+  const s2 = await service.refresh({ fresh: true });
+  assert.equal(s2.grants.length, 14, "畸形响应绝不能把旧 grants 覆盖成空数组");
+  assert.equal(s2.stale, true);
+  assert.ok(s2.error);
+  assert.equal(s2.grantsUpdatedAtMs, s1.grantsUpdatedAtMs);
+
+  // 只 grants 500（plan 与 campaigns 成功）：属于 partial 而非 allFailed，保留旧数据且记录 grants_observed=0
+  mode = "grants500";
+  const s3 = await service.refresh({ fresh: true });
+  assert.equal(s3.connection.state, "connected");
+  assert.equal(s3.grants.length, 14);
+  assert.equal(s3.grantsStale, true);
+  assert.equal(s3.stale, true);
+  assert.equal(s3.error?.kind, "partial");
+  assert.equal(s3.grantsUpdatedAtMs, s1.grantsUpdatedAtMs);
+  assert.equal(s3.fetchedAtMs, s1.grantsUpdatedAtMs);
+
+  const lastObs = env.store["db"]
+    .prepare("select grants_observed, campaign_residual from obs order by at_ms desc limit 1")
+    .get() as Record<string, number | null>;
+  assert.equal(Number(lastObs.grants_observed), 0);
+  assert.equal(lastObs.campaign_residual, null);
+});
+
+test("从未成功拉到 grants 时不给 campaign 池与 grantsUpdatedAtMs（前端据此显示 — 而不是 0）", async (t) => {
+  const env = makeEnv(t);
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = urlOf(input);
+    if (isProbe(url)) return new Response("{}", { status: 404 });
+    if (url.pathname.endsWith("/grants")) return json({ status: 0, desc: "rate limited" });
+    return json(byEndpoint(url));
+  };
+  const service = new StepCodeService(env.config, env.store, { fetchImpl });
+  const state = await service.refresh({ fresh: true });
+  assert.equal(state.connection.state, "connected");
+  assert.equal(state.grantsUpdatedAtMs, undefined);
+  assert.equal(state.grantsFresh, false);
+  assert.equal(state.stale, true);
+  assert.ok(state.error);
+  assert.equal(state.pools.some((pool) => pool.key === "campaign"), false);
+});
+
+test("并发 fresh 刷新合并等待：非 fresh 在跑时 fresh 请求不会 0ms 假返回旧状态", { timeout: 5_000 }, async (t) => {
+  const env = makeEnv(t);
+  let releaseGate!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseGate = resolve;
+  });
+  let firstProbe = true;
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = urlOf(input);
+    if (isProbe(url)) {
+      if (firstProbe) {
+        firstProbe = false;
+        await gate;
+      }
+      return new Response("{}", { status: 404 });
+    }
+    return json(byEndpoint(url));
+  };
+
+  const service = new StepCodeService(env.config, env.store, { fetchImpl });
+  const autoPromise = service.refresh({ fresh: false });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  let freshDone = false;
+  const manualPromise = service.refresh({ fresh: true }).then((s) => {
+    freshDone = true;
+    return s;
+  });
+  const manual2Promise = service.refresh({ fresh: true });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(freshDone, false, "fresh 请求必须等到补跑 fresh 完成才 resolve");
+
+  releaseGate();
+  const [autoState, manualState] = await Promise.all([autoPromise, manualPromise, manual2Promise]);
+  assert.equal(manualState.connection.state, "connected");
+  assert.equal(manualState.grants.length, 14);
+  assert.equal(manualState, autoState, "共享同一个驱动结果");
+});
+
+test("服务层面同一逻辑面额链只产生一笔 grant 与一条出现记录", async (t) => {
+  const env = makeEnv(t);
+  const expireAt = "1799596799";
+  let total = 300_000_000;
+  let used = 0;
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = urlOf(input);
+    if (isProbe(url)) return new Response("{}", { status: 404 });
+    if (url.pathname.endsWith("/grants")) {
+      return json({
+        status: 1,
+        serverTime: 1798189000,
+        grants: [
+          {
+            seriesCode: "2026-fissioninv",
+            name: "邀请奖励",
+            status: 2,
+            creditTotal: String(total),
+            creditUsed: String(used),
+            creditResidual: String(total - used),
+            expireAt,
+            usableNow: true,
+          },
+        ],
+      });
+    }
+    if (url.pathname.endsWith("/credit-campaigns")) return json({ status: 1, hasAvailableActivity: false, activities: [] });
+    return json(byEndpoint(url));
+  };
+  const service = new StepCodeService(env.config, env.store, { fetchImpl });
+  const s1 = await service.refresh({ fresh: true });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  used = 38_580;
+  total = 900_000_000;
+  const s2 = await service.refresh({ fresh: true });
+  total = 1_200_000_000;
+  const s3 = await service.refresh({ fresh: true });
+
+  assert.equal(s3.grants.length, 1);
+  assert.equal(s3.grants[0]?.key, s1.grants[0]?.key);
+  assert.equal(s3.grants[0]?.firstSeenMs, s1.grants[0]?.firstSeenMs);
+  assert.equal(s3.grants[0]?.creditTotal, 1_200_000_000);
+  assert.equal(s2.appearances.filter((a) => a.seriesCode === "2026-fissioninv").length, 1);
+  assert.equal(s3.appearances.filter((a) => a.seriesCode === "2026-fissioninv").length, 1);
+  assert.equal(s3.appearanceSummary.preExistingCount, 1);
+});
+
+test("可用天数按有效观测跨度归一：不足 24h 不估算，够 24h 后按真实日均而非固定除以 7", async (t) => {
+  const env = makeEnv(t);
+  let clock = new Date(2026, 11, 25, 12, 0, 0).getTime();
+  t.mock.method(Date, "now", () => clock);
+  let used = 0;
+  const total = 1_200_000_000;
+  const expireSec = (clock + 30 * 86_400_000) / 1000;
+
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = urlOf(input);
+    if (isProbe(url)) return new Response("{}", { status: 404 });
+    if (url.pathname.endsWith("/grants")) {
+      return json({
+        status: 1,
+        grants: [
+          { seriesCode: "burn-test", name: "测试", status: 2, creditTotal: String(total), creditUsed: String(used), creditResidual: String(total - used), expireAt: expireSec, usableNow: true },
+        ],
+      });
+    }
+    if (url.pathname.endsWith("/credit-campaigns")) return json({ status: 1, hasAvailableActivity: false, activities: [] });
+    // 无 days，确保不回退到全部额度 burn.avg7
+    return json({ status: "ready", dashboard: { subscribed: false, creditBuckets: [], windows: [], resetCards: 0, usage: { days: [], records: [], totalCalls: 0, totalCredit: 0 } } });
+  };
+
+  const service = new StepCodeService(env.config, env.store, { fetchImpl });
+  await service.refresh({ fresh: false });
+  clock += 2 * 3_600_000;
+  used = 38_580;
+  const s2h = await service.refresh({ fresh: false });
+  assert.equal(s2h.campaignDaysLeft, undefined);
+  assert.equal(s2h.campaignDaysReason, "insufficient-window");
+
+  clock += 26 * 3_600_000; // 首末观测跨度 28h
+  used = 76_160;
+  const s28h = await service.refresh({ fresh: false });
+  assert.equal(s28h.campaignDaysBasis, "campaign");
+  assert.equal(typeof s28h.campaignDaysLeft, "number");
+  const expectedAvg = 76_160 / (28 / 24);
+  const expectedDays = (total - used) / expectedAvg;
+  assert.ok(Math.abs(s28h.campaignDaysLeft! - expectedDays) < 1, `期望接近 ${expectedDays}，实际 ${s28h.campaignDaysLeft}`);
+});

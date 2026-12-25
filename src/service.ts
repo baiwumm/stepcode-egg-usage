@@ -12,6 +12,7 @@ import {
   type PlanDashboard,
 } from "./stepcode/shape.ts";
 import {
+  assignLogicalKeys,
   buildBurn,
   buildGrantBatches,
   buildGrantRows,
@@ -25,6 +26,8 @@ import {
 } from "./aggregate.ts";
 import type { AppearanceEvent, HistoryPoint, SnapshotStore } from "./store.ts";
 
+export const APP_MARKER = "stepcode-egg-usage";
+
 export type ConnectionState =
   | "connected"
   | "not-running"
@@ -35,6 +38,8 @@ export type ConnectionState =
   | "error";
 
 export interface DashboardState {
+  /** 看板启动后首轮同步是否仍在进行（前端据此保持骨架/同步提示，而不是先闪红错和 0） */
+  initializing: boolean;
   connection: {
     state: ConnectionState;
     port?: number;
@@ -49,6 +54,11 @@ export interface DashboardState {
   };
   fetchedAtMs?: number;
   lastGoodAtMs?: number;
+  /** grants 数据最近一次成功拉取并校验通过的时刻；从未成功时不提供 */
+  grantsUpdatedAtMs?: number;
+  grantsFresh: boolean;
+  grantsStale: boolean;
+  campaignsStale?: boolean;
   stale: boolean;
   error: { kind: string; message: string } | null;
   account: {
@@ -56,7 +66,7 @@ export interface DashboardState {
     subscribed: boolean;
   };
   pools: PoolView[];
-  /** 近 7 日均耗（活动额度自身消耗为主口径，见 campaignDaysBasis） */
+  /** 近 7 日均耗（全部额度每日序列口径，作为回退） */
   burn: { avg7: number };
   grants: GrantRow[];
   grantBatches: GrantBatch[];
@@ -73,17 +83,21 @@ export interface DashboardState {
   campaigns: {
     hasAvailableActivity: boolean;
     upstreamStatus: number | null;
-    activities: Array<CampaignActivity & { sinceMs?: number; stateLabel?: string; waitReasonLabel?: string; ineligibleReasonLabel?: string }>;
+    activities: Array<
+      CampaignActivity & { sinceMs?: number; stateLabel?: string; waitReasonLabel?: string; ineligibleReasonLabel?: string }
+    >;
     /** 最近一次观测到「有可领活动」的时刻（本地观测值） */
     lastAvailableAtMs?: number;
   };
-  /** 按近 7 日均耗估算的活动额度可用天数（估算值，不参与额度口径） */
+  /** 按有效观测跨度内的日均耗估算还能用几天（估算值，不参与额度口径） */
   campaignDaysLeft?: number;
-  /** campaignDaysLeft 的口径：campaign = 活动额度自身消耗；all = 窗口内活动额度无消耗时回退的全部额度总消耗 */
   campaignDaysBasis?: "campaign" | "all";
+  campaignDaysReason?: "insufficient-window" | "no-burn";
   appearances: AppearanceEvent[];
+  appearanceSummary: { preExistingCount: number; preExistingTotal: number };
   remainingHistory: HistoryPoint[];
   meta: {
+    app: string;
     generatedAtMs: number;
     refreshIntervalMs: number;
     observationCount: number;
@@ -118,6 +132,8 @@ interface RefreshAttempt {
   campaigns?: PromiseSettledResult<unknown>;
 }
 
+const KNOWN_PLAN_NON_READY = new Set(["expired", "unavailable", "transient"]);
+
 export class StepCodeService {
   private readonly config: DashboardConfig;
   private readonly store: SnapshotStore;
@@ -126,24 +142,73 @@ export class StepCodeService {
   private lastPlan?: { status: string; dashboard?: PlanDashboard };
   private lastGrants?: GrantsResponse;
   private lastCampaigns?: CampaignsResponse;
+  private lastGrantsGoodAtMs?: number;
   private lastGoodAtMs?: number;
+  private lastResolvedPort?: number;
+  private lastPruneAtMs = 0;
   private timer?: NodeJS.Timeout;
-  private refreshing = false;
+
+  /** 单飞合并：并发非 fresh 与 fresh 调用共享一个驱动器，驱动器跑完所有期间提出的 fresh 需求才 resolve */
+  private driver?: Promise<DashboardState>;
+  private driverCurrentFresh = false;
+  private freshRequestedDuringRun = false;
+  private firstSettledPromise: Promise<void>;
+  private resolveFirstSettled!: () => void;
 
   constructor(config: DashboardConfig, store: SnapshotStore, deps: StepCodeServiceDeps = {}) {
     this.config = config;
     this.store = store;
     this.deps = deps;
-    this.state = this.emptyState("error", "尚未刷新");
+    this.state = this.emptyState("error", "尚未刷新", true);
+    this.firstSettledPromise = new Promise<void>((resolve) => {
+      this.resolveFirstSettled = resolve;
+    });
   }
 
   getState(): DashboardState {
     return this.state;
   }
 
-  private emptyState(state: ConnectionState, message?: string): DashboardState {
+  /** 供 /api/state 在启动初期短暂等待首刷，避免冷启动先返回“尚未刷新”错误态 */
+  async waitForInitial(timeoutMs = 2500): Promise<void> {
+    if (!this.state.initializing) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.firstSettledPromise,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /** 优雅停机时等待正在执行的刷新结束（避免关库后后台刷新继续读写） */
+  async waitForIdle(timeoutMs = 5000): Promise<void> {
+    if (!this.driver) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.driver.then(
+          () => undefined,
+          () => undefined,
+        ),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private emptyState(state: ConnectionState, message?: string, initializing = false): DashboardState {
     const meta = this.store.meta();
     return {
+      initializing,
       connection: {
         state,
         logPath: this.config.logPath,
@@ -152,6 +217,8 @@ export class StepCodeService {
         ...(this.config.portOverride ? { port: this.config.portOverride } : {}),
       },
       stale: false,
+      grantsFresh: false,
+      grantsStale: false,
       error: null,
       account: { planStatus: "unknown", subscribed: false },
       pools: [],
@@ -161,8 +228,10 @@ export class StepCodeService {
       grantsMeta: { upstreamStatus: null },
       campaigns: { hasAvailableActivity: false, upstreamStatus: null, activities: [] },
       appearances: this.store.appearances(),
+      appearanceSummary: this.store.appearanceSummary(),
       remainingHistory: this.store.remainingHistory(),
       meta: {
+        app: APP_MARKER,
         generatedAtMs: Date.now(),
         refreshIntervalMs: this.config.refreshIntervalMs,
         observationCount: meta.observationCount,
@@ -172,24 +241,75 @@ export class StepCodeService {
     };
   }
 
-  /** 失败时保留上一次成功数据的视图，并标记 stale。 */
-  private staleState(connection: DashboardState["connection"], error: { kind: string; message: string }): DashboardState {
+  /** 失败时保留上一次成功数据的视图，标记 stale；grantsUpdatedAtMs 不前进。 */
+  private staleState(
+    connection: DashboardState["connection"],
+    error: { kind: string; message: string },
+  ): DashboardState {
+    const meta = this.store.meta();
     return {
       ...this.state,
+      initializing: false,
       connection,
-      stale: this.lastGoodAtMs !== undefined,
+      stale: true,
+      grantsStale: this.lastGrants !== undefined,
+      ...(this.lastGrantsGoodAtMs !== undefined ? { grantsUpdatedAtMs: this.lastGrantsGoodAtMs } : {}),
       error,
-      meta: { ...this.state.meta, generatedAtMs: Date.now(), observationCount: this.store.meta().observationCount },
+      meta: {
+        ...this.state.meta,
+        generatedAtMs: Date.now(),
+        observationCount: meta.observationCount,
+      },
     };
   }
 
-  async refresh(options: { fresh?: boolean } = {}): Promise<DashboardState> {
-    if (this.refreshing) return this.state;
-    this.refreshing = true;
+  refresh(options: { fresh?: boolean; persist?: boolean } = {}): Promise<DashboardState> {
+    const wantFresh = options.fresh === true;
+    const persist = options.persist !== false;
+    if (!this.driver) {
+      this.driver = this.runDriver(wantFresh, persist);
+      return this.driver;
+    }
+    // 已在跑 fresh 且后面没有排队的 fresh 时，当前结果即可满足；否则挂一个补跑 fresh 的标记并共享最终 Promise
+    if (wantFresh && (!this.driverCurrentFresh || this.freshRequestedDuringRun)) {
+      this.freshRequestedDuringRun = true;
+    }
+    return this.driver;
+  }
+
+  private async runDriver(firstFresh: boolean, persist: boolean): Promise<DashboardState> {
     try {
-      return await this.doRefresh(options.fresh === true);
+      let fresh = firstFresh;
+      for (;;) {
+        this.driverCurrentFresh = fresh;
+        this.freshRequestedDuringRun = false;
+        try {
+          await this.doRefresh(fresh, persist);
+        } catch (error) {
+          // 任何未预期的内部异常也必须落到可见的降级状态，不能静默冻结上一帧
+          const message = error instanceof Error ? error.message : String(error);
+          const prevConn = this.state.connection;
+          this.state = this.staleState(
+            {
+              ...prevConn,
+              ...(prevConn.state === "connected" ? {} : { state: "error" }),
+              message: `刷新内部异常：${message}`,
+            },
+            { kind: "internal", message: `刷新内部异常：${message}` },
+          );
+        } finally {
+          this.resolveFirstSettled();
+        }
+        // 同步代码段内无 await，判断与下一次迭代之间不会插入新的 microtask 竞态
+        if (!this.freshRequestedDuringRun) break;
+        fresh = true;
+      }
+      return this.state;
     } finally {
-      this.refreshing = false;
+      this.driver = undefined;
+      this.driverCurrentFresh = false;
+      this.freshRequestedDuringRun = false;
+      this.resolveFirstSettled();
     }
   }
 
@@ -207,12 +327,13 @@ export class StepCodeService {
     return this.state;
   }
 
-  /** 一次完整的「解析端口 → 探活 → 拉两个只读接口」；401 单独标出来，交给调用方决定是否重签重试。 */
+  /** 一次完整的「解析端口 → 探活 → 拉三个只读接口」；401 单独标出来，交给调用方决定是否重签重试。 */
   private async attempt(fresh: boolean, cookie: string): Promise<RefreshAttempt> {
     const resolved = await resolvePort({
       logPath: this.config.logPath,
       cookie,
       ...(this.config.portOverride ? { portOverride: this.config.portOverride } : {}),
+      ...(this.lastResolvedPort !== undefined ? { preferredPort: this.lastResolvedPort } : {}),
       ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
     });
     if (resolved.port === undefined) {
@@ -226,7 +347,6 @@ export class StepCodeService {
     });
     const [plan, grants, campaigns] = await Promise.allSettled([
       client.getJson("planUsage", fresh ? { fresh: "1" } : undefined),
-      // 手动刷新时三个接口都绕过上游缓存：刚领完活动点刷新就要看到新额度
       client.getJson("grants", fresh ? { fresh: "1" } : undefined),
       client.getJson("campaigns", fresh ? { fresh: "1" } : undefined),
     ]);
@@ -237,7 +357,7 @@ export class StepCodeService {
     return { kind: "ok", resolved, plan, grants, campaigns };
   }
 
-  private async doRefresh(fresh: boolean): Promise<DashboardState> {
+  private async doRefresh(fresh: boolean, persist: boolean): Promise<DashboardState> {
     let cookie: string;
     try {
       cookie = this.signCookie();
@@ -302,55 +422,102 @@ export class StepCodeService {
     let grants = this.lastGrants;
     let campaigns = this.lastCampaigns;
     let planStatus = this.lastPlan?.status ?? "unknown";
+    let planFresh = false;
     let grantsFresh = false;
+    let campaignsFresh = false;
+    let planFailed = false;
+    let grantsFailed = false;
+    let campaignsFailed = false;
+    let authRejected = false;
+
+    const noteRejection = (reason: unknown): void => {
+      if (reason instanceof StepCodeAuthError) authRejected = true;
+    };
 
     if (planSettled.status === "fulfilled") {
       try {
         const parsed = parsePlanUsage(planSettled.value);
-        planStatus = parsed.status;
-        // expired / unavailable 不带 dashboard：保留上一次成功的数据，不把界面清空
-        if (parsed.dashboard || !plan?.dashboard) plan = parsed;
+        if (parsed.dashboard) {
+          plan = parsed;
+          planStatus = parsed.status;
+          planFresh = true;
+        } else if (KNOWN_PLAN_NON_READY.has(parsed.status)) {
+          planStatus = parsed.status;
+          // expired / unavailable / transient 不带 dashboard：保留上一次成功的套餐数据，只降级状态
+          if (!plan?.dashboard) plan = parsed;
+        } else {
+          throw new Error(`未知的 plan/usage 状态：${parsed.status}`);
+        }
       } catch (error) {
-        failures.push((error as Error).message);
+        planFailed = true;
+        failures.push(describeFailure(error, "plan/usage"));
       }
     } else {
+      planFailed = true;
+      noteRejection(planSettled.reason);
       failures.push(describeFailure(planSettled.reason, "plan/usage"));
     }
 
     if (grantsSettled.status === "fulfilled") {
       try {
-        grants = parseGrants(grantsSettled.value);
+        const parsed = parseGrants(grantsSettled.value);
+        // 在落库前分配稳定逻辑键（不含 creditTotal），确保同一逻辑额度的面额调整复用原键与首次观测时间
+        const existingAmounts = new Map<string, { creditTotal: number }>();
+        for (const [key, info] of this.store.firstSeenMap()) existingAmounts.set(key, { creditTotal: info.creditTotal });
+        const keys = assignLogicalKeys(parsed.grants, existingAmounts);
+        const keyed = parsed.grants.map((grant, index) => ({ ...grant, key: keys[index]! }));
+        grants = { ...parsed, grants: keyed };
         grantsFresh = true;
       } catch (error) {
-        failures.push((error as Error).message);
+        grantsFailed = true;
+        failures.push(describeFailure(error, "grants"));
       }
     } else {
+      grantsFailed = true;
+      noteRejection(grantsSettled.reason);
       failures.push(describeFailure(grantsSettled.reason, "grants"));
     }
 
     if (campaignsSettled.status === "fulfilled") {
       try {
         campaigns = parseCampaigns(campaignsSettled.value);
+        campaignsFresh = true;
       } catch (error) {
-        failures.push((error as Error).message);
+        campaignsFailed = true;
+        failures.push(describeFailure(error, "credit-campaigns"));
       }
     } else {
+      campaignsFailed = true;
+      noteRejection(campaignsSettled.reason);
       failures.push(describeFailure(campaignsSettled.reason, "credit-campaigns"));
     }
 
-    const allFailed = [planSettled, grantsSettled, campaignsSettled].every(
-      (result) => result.status === "rejected",
-    );
+    const now = Date.now();
+    if (grantsFresh) this.lastGrantsGoodAtMs = now;
+    if (planFresh || grantsFresh || campaignsFresh) {
+      this.lastPlan = plan;
+      this.lastGrants = grants;
+      this.lastCampaigns = campaigns;
+      this.lastResolvedPort = resolved.port;
+    }
+
+    const allFailed = planFailed && grantsFailed && campaignsFailed;
     const connection: DashboardState["connection"] = {
       ...baseConnection,
       state: "connected",
       port: resolved.port,
-      connectedAtMs: resolved.tried.length > 0 ? Date.now() : undefined,
+      connectedAtMs:
+        this.state.connection.state === "connected" &&
+        this.state.connection.port === resolved.port &&
+        this.state.connection.connectedAtMs !== undefined
+          ? this.state.connection.connectedAtMs
+          : now,
     };
 
     if (allFailed) {
-      const kind = planSettled.reason instanceof StepCodeAuthError ? "unauthorized" : "fetch";
-      const message = failures.join("；") || "两个只读接口都请求失败";
+      const kind = authRejected ? "unauthorized" : "fetch";
+      const message = failures.join("；") || "三个只读接口都请求失败";
+      this.resolveFirstSettled();
       this.state = this.staleState(
         { ...connection, state: kind === "unauthorized" ? "unauthorized" : "error", message },
         { kind, message },
@@ -358,37 +525,37 @@ export class StepCodeService {
       return this.state;
     }
 
-    this.lastPlan = plan;
-    this.lastGrants = grants;
-    this.lastCampaigns = campaigns;
-    const now = Date.now();
-    this.lastGoodAtMs = now;
-
+    const failuresBeforePersist = failures.length;
     const dashboard = plan?.dashboard;
     const campaign = campaignTotals(grants, now);
     const pools = buildPools(dashboard, grants, now);
-    const firstSeen = this.store.firstSeenMap();
 
-    const observationGrants = grants?.grants ?? [];
-    const observationDays = dashboard?.usage.days ?? [];
-    const observationCampaigns = campaigns?.activities ?? [];
-    if (observationGrants.length > 0 || observationDays.length > 0 || observationCampaigns.length > 0) {
+    if (persist && (grantsFresh || planFresh || campaignsFresh)) {
       try {
         this.store.record({
           atMs: now,
+          grantsObserved: grantsFresh,
           pools: {
-            ...(dashboard?.credit ? { subscriptionTotal: dashboard.credit.total, subscriptionRemaining: dashboard.credit.remaining } : {}),
-            ...(dashboard?.topupCredit ? { topupTotal: dashboard.topupCredit.total, topupRemaining: dashboard.topupCredit.remaining } : {}),
-            ...(campaign
+            // 只把本轮新鲜拿到的数据写入观测，绝不用回退缓存冒充新观测
+            ...(planFresh && dashboard?.credit
+              ? { subscriptionTotal: dashboard.credit.total, subscriptionRemaining: dashboard.credit.remaining }
+              : {}),
+            ...(planFresh && dashboard?.topupCredit
+              ? { topupTotal: dashboard.topupCredit.total, topupRemaining: dashboard.topupCredit.remaining }
+              : {}),
+            ...(grantsFresh && campaign
               ? { campaignTotal: campaign.total, campaignUsed: campaign.used, campaignResidual: campaign.residual }
               : {}),
           },
-          grants: observationGrants,
-          daily: observationDays,
-          campaigns: observationCampaigns,
-          campaignsAvailable: campaigns?.hasAvailableActivity,
+          grants: grantsFresh ? grants?.grants ?? [] : [],
+          daily: planFresh ? dashboard?.usage.days ?? [] : [],
+          campaigns: campaignsFresh ? campaigns?.activities ?? [] : [],
+          ...(campaignsFresh ? { campaignsAvailable: campaigns?.hasAvailableActivity } : {}),
         });
-        this.store.prune();
+        if (now - this.lastPruneAtMs >= 86_400_000) {
+          this.store.prune(400, now);
+          this.lastPruneAtMs = now;
+        }
       } catch (error) {
         failures.push(`快照写入失败：${(error as Error).message}`);
       }
@@ -398,45 +565,80 @@ export class StepCodeService {
     const labels = mergeLabels(BUILT_IN_LABELS, loadLabels());
     const labelOf = (kind: string, field: string, code: number | null | undefined): string | undefined =>
       code === null || code === undefined ? undefined : labels[kind]?.[field]?.[String(code)];
-    const grantStatusLabel = (code: number | null): string | undefined =>
-      code === null || code === undefined ? undefined : labels.grant?.status?.[String(code)];
 
-    const refreshedFirstSeen = this.store.firstSeenMap();
-    const grantRows = buildGrantRows(observationGrants, refreshedFirstSeen, now, this.store.meta().firstObservedAtMs).map(
-      (row) => ({ ...row, ...(grantStatusLabel(row.status) ? { statusLabel: grantStatusLabel(row.status) } : {}) }),
-    );
-    const sinceBySeries = new Map(this.store.campaignStateSince().map((row) => [row.seriesCode, row.sinceMs]));
-    // 只有本次请求成功拿到的新响应才能拿来比时间；沿用的旧数据不能说明上游现在的时钟
+    const observationGrants = grants?.grants ?? [];
+    const observationCampaigns = campaigns?.activities ?? [];
+    const refreshedFirstSeen = this.store.firstSeenMap(observationGrants.map((grant) => grant.key));
     const serverTimeMs = grantsFresh ? grants?.serverTimeMs : undefined;
     const burn = buildBurn(dashboard?.usage.days ?? [], now);
-    // 「还能用几天」优先用活动额度自身的消耗速度；窗口内活动额度没有消耗时回退为全部额度总消耗
-    const campaignDelta7 = this.store.campaignUsedDelta(7, now);
-    const campaignAvg = campaignDelta7 / 7;
-    const campaignDaysBasis: "campaign" | "all" = campaignAvg > 0 ? "campaign" : "all";
-    const campaignDaysLeft = daysOfSupply(campaign?.residual, campaignAvg > 0 ? campaignAvg : burn.avg7);
-    const degradedPlan =
-      planStatus === "expired" || planStatus === "unavailable" || planStatus === "transient";
+
+    // 「还能用几天」：优先用活动额度自身在近 7 天有效观测跨度（≥24h）内的日均消耗，无消耗时回退全部额度日均
+    let campaignDaysLeft: number | undefined;
+    let campaignDaysBasis: "campaign" | "all" | undefined;
+    let campaignDaysReason: "insufficient-window" | "no-burn" | undefined;
+    if (campaign && (campaign.usableResidual ?? 0) > 0) {
+      const win = this.store.campaignBurnWindow(now);
+      if (win.spanMs < win.minSpanMs) {
+        campaignDaysReason = "insufficient-window";
+      } else {
+        const campaignDailyAvg = win.used / (win.spanMs / 86_400_000);
+        if (campaignDailyAvg > 0) {
+          campaignDaysBasis = "campaign";
+          campaignDaysLeft = daysOfSupply(campaign.usableResidual, campaignDailyAvg);
+        } else if (burn.avg7 > 0) {
+          campaignDaysBasis = "all";
+          campaignDaysLeft = daysOfSupply(campaign.usableResidual, burn.avg7);
+        } else {
+          campaignDaysReason = "no-burn";
+        }
+      }
+    }
+
+    const degradedPlan = planStatus === "expired" || planStatus === "unavailable" || planStatus === "transient";
+    const grantsStale = !grantsFresh;
+    const stale = degradedPlan || grantsStale;
+    const hadFetchFailures = failuresBeforePersist > 0;
+    const errorKind = !hadFetchFailures && failures.length > 0 ? "snapshot" : "partial";
+    const storeMeta = this.store.meta();
+    const lastAvailableAt = this.store.lastAvailableAtMs();
+    const sinceByCode = new Map(this.store.campaignStateSince().map((row) => [row.seriesCode, row.sinceMs]));
 
     this.state = {
+      initializing: false,
       connection,
-      fetchedAtMs: dashboard?.fetchedAtMs ?? now,
-      lastGoodAtMs: now,
-      stale: degradedPlan,
-      error: failures.length > 0 ? { kind: "partial", message: failures.join("；") } : null,
+      ...(grantsFresh
+        ? { fetchedAtMs: now }
+        : this.lastGrantsGoodAtMs !== undefined
+          ? { fetchedAtMs: this.lastGrantsGoodAtMs }
+          : dashboard?.fetchedAtMs !== undefined
+            ? { fetchedAtMs: dashboard.fetchedAtMs }
+            : { fetchedAtMs: now }),
+      ...(this.lastGoodAtMs !== undefined ? { lastGoodAtMs: this.lastGoodAtMs } : {}),
+      ...(this.lastGrantsGoodAtMs !== undefined ? { grantsUpdatedAtMs: this.lastGrantsGoodAtMs } : {}),
+      grantsFresh,
+      grantsStale,
+      campaignsStale: !campaignsFresh,
+      stale: stale || hadFetchFailures,
+      error: failures.length > 0 ? { kind: errorKind, message: failures.join("；") } : null,
       account: {
         planStatus,
         subscribed: dashboard?.subscribed ?? false,
       },
       pools,
       burn: { avg7: burn.avg7 },
-      grants: grantRows,
+      grants: buildGrantRows(observationGrants, refreshedFirstSeen, now, storeMeta.firstObservedAtMs).map(
+        (row) => ({
+          ...row,
+          ...(labelOf("grant", "status", row.status) ? { statusLabel: labelOf("grant", "status", row.status) } : {}),
+        }),
+      ),
       grantBatches: buildGrantBatches(observationGrants, refreshedFirstSeen, now),
       campaigns: {
         hasAvailableActivity: campaigns?.hasAvailableActivity ?? false,
         upstreamStatus: campaigns?.upstreamStatus ?? null,
         activities: observationCampaigns.map((activity) => ({
           ...activity,
-          ...(sinceBySeries.has(activity.seriesCode) ? { sinceMs: sinceBySeries.get(activity.seriesCode) } : {}),
+          ...(sinceByCode.has(activity.seriesCode) ? { sinceMs: sinceByCode.get(activity.seriesCode) } : {}),
           ...(labelOf("campaign", "state", activity.state) ? { stateLabel: labelOf("campaign", "state", activity.state) } : {}),
           ...(labelOf("campaign", "waitReason", activity.waitReason)
             ? { waitReasonLabel: labelOf("campaign", "waitReason", activity.waitReason) }
@@ -445,9 +647,10 @@ export class StepCodeService {
             ? { ineligibleReasonLabel: labelOf("campaign", "ineligibleReason", activity.ineligibleReason) }
             : {}),
         })),
-        ...(this.store.lastAvailableAtMs() !== undefined ? { lastAvailableAtMs: this.store.lastAvailableAtMs() } : {}),
+        ...(lastAvailableAt !== undefined ? { lastAvailableAtMs: lastAvailableAt } : {}),
       },
       ...(campaignDaysLeft !== undefined ? { campaignDaysLeft, campaignDaysBasis } : {}),
+      ...(campaignDaysReason !== undefined ? { campaignDaysReason } : {}),
       grantsMeta: {
         upstreamStatus: grants?.upstreamStatus ?? null,
         ...(grants?.desc ? { desc: grants.desc } : {}),
@@ -460,20 +663,24 @@ export class StepCodeService {
           : {}),
       },
       appearances: this.store.appearances(),
+      appearanceSummary: this.store.appearanceSummary(storeMeta.firstObservedAtMs),
       remainingHistory: this.store.remainingHistory(),
       meta: {
+        app: APP_MARKER,
         generatedAtMs: now,
         refreshIntervalMs: this.config.refreshIntervalMs,
-        observationCount: this.store.meta().observationCount,
-        ...(this.store.meta().firstObservedAtMs !== undefined
-          ? { firstObservedAtMs: this.store.meta().firstObservedAtMs }
-          : {}),
+        observationCount: storeMeta.observationCount,
+        ...(storeMeta.firstObservedAtMs !== undefined ? { firstObservedAtMs: storeMeta.firstObservedAtMs } : {}),
         ...(serverTimeMs !== undefined
           ? { upstreamTimeMs: serverTimeMs, clockSkewMs: clockSkewMs(serverTimeMs, now) }
           : {}),
         readOnlyPaths: READ_ONLY_PATHS,
       },
     };
+    if (!hadFetchFailures && !grantsStale) {
+      this.lastGoodAtMs = now;
+      this.state.lastGoodAtMs = now;
+    }
     return this.state;
   }
 

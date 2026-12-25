@@ -12,6 +12,8 @@ export interface PoolView {
   resetsAtMs?: number;
   expiresAtMs?: number;
   grantCount?: number;
+  /** 未过期的笔数（不管此刻 usableNow 是否为 true） */
+  activeCount?: number;
   usableCount?: number;
   /** 活动额度：未过期且上游标记 usableNow 的剩余 */
   usableResidual?: number;
@@ -39,6 +41,8 @@ export interface CampaignTotals {
   /** 已过期 grant 里没用完的部分 */
   expiredResidual: number;
   grantCount: number;
+  /** 未过期笔数（不依赖 usableNow） */
+  activeCount: number;
   usableCount: number;
   /** 未过期且上游标记 usableNow 的剩余 */
   usableResidual: number;
@@ -47,32 +51,19 @@ export interface CampaignTotals {
 /**
  * 活动额度口径（真实数据核对结果）：
  * 上游 grants.total 只反映“当前有效”的额度——实测 14 笔发放全部过期后它返回 "0"，
- * 而逐笔求和是 28 亿。所以这里以逐笔为准，并把有效/已过期分开，避免两套数字互相提读。
+ * 而逐笔求和是 28 亿。所以这里只按逐笔 grant 求和（空数组就是确实 0 笔，绝不拿 total 冒充累计领取）。
+ * grants 为 undefined 表示尚未拿到过有效响应，返回 undefined，由 UI 显示 — 而不是 0。
  */
 export function campaignTotals(grants: GrantsResponse | undefined, now = Date.now()): CampaignTotals | undefined {
-  const list = grants?.grants ?? [];
-  if (list.length === 0) {
-    const total = grants?.total;
-    if (!total) return undefined;
-    return {
-      total: total.creditTotal,
-      used: total.creditUsed,
-      residual: total.creditResidual,
-      grantedTotal: total.creditTotal,
-      grantedUsed: total.creditUsed,
-      expiredResidual: 0,
-      grantCount: 0,
-      usableCount: 0,
-      usableResidual: total.creditResidual,
-    };
-  }
-
+  if (!grants) return undefined;
+  const list = grants.grants;
   let total = 0;
   let used = 0;
   let residual = 0;
   let grantedTotal = 0;
   let grantedUsed = 0;
   let expiredResidual = 0;
+  let activeCount = 0;
   let usableCount = 0;
   let usableResidual = 0;
   for (const grant of list) {
@@ -83,6 +74,7 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
       expiredResidual += grant.creditResidual;
       continue;
     }
+    activeCount += 1;
     total += grant.creditTotal;
     used += grant.creditUsed;
     residual += grant.creditResidual;
@@ -99,6 +91,7 @@ export function campaignTotals(grants: GrantsResponse | undefined, now = Date.no
     grantedUsed,
     expiredResidual,
     grantCount: list.length,
+    activeCount,
     usableCount,
     usableResidual,
   };
@@ -192,6 +185,7 @@ export function buildPools(plan: PlanDashboard | undefined, grants: GrantsRespon
       remaining: campaign.residual,
       ...(percent !== undefined ? { remainingPercent: percent } : {}),
       grantCount: campaign.grantCount,
+      activeCount: campaign.activeCount,
       usableCount: campaign.usableCount,
       usableResidual: campaign.usableResidual,
       grantedTotal: campaign.grantedTotal,
@@ -345,6 +339,65 @@ export function buildGrantBatches(
     if (right.expireAtMs === undefined) return -1;
     return 0;
   });
+}
+
+/**
+ * 逻辑额度身份（不含可变面额 creditTotal）：
+ * 上游会把同一系列的奖励面额原地升级（如 3 亿 → 6 亿 → 9 亿 → 12 亿），seriesCode 与 expireAt 不变。
+ * 同组候选优先复用历史上同 base 的 grant_key（含并发槽位 base#2、base#3 时按金额就近匹配），
+ * 剩余未匹配的新槽位依次取 base、base#2……，避免面额变化制造“假领取”。
+ */
+export function assignLogicalKeys(
+  grants: Array<Pick<Grant, "seriesCode" | "expireAtMs" | "creditTotal">>,
+  existing: Map<string, { creditTotal: number }>,
+): string[] {
+  const groups = new Map<string, number[]>();
+  grants.forEach((grant, index) => {
+    const base = `${grant.seriesCode}|${grant.expireAtMs ?? 0}`;
+    const bucket = groups.get(base);
+    if (bucket) bucket.push(index);
+    else groups.set(base, [index]);
+  });
+
+  const out = new Array<string>(grants.length);
+  for (const [base, indices] of groups) {
+    const candidates = [...existing.keys()]
+      .filter((key) => key === base || key.startsWith(`${base}#`))
+      .sort((a, b) => (a === base ? -1 : b === base ? 1 : a.localeCompare(b, "en", { numeric: true })));
+    const pairs: Array<{ index: number; key: string; cost: number }> = [];
+    for (const index of indices) {
+      for (const key of candidates) {
+        const prev = existing.get(key)!;
+        pairs.push({ index, key, cost: Math.abs(grants[index]!.creditTotal - prev.creditTotal) });
+      }
+    }
+    pairs.sort(
+      (l, r) =>
+        l.cost - r.cost ||
+        (l.key === base ? -1 : r.key === base ? 1 : 0) ||
+        l.index - r.index,
+    );
+    const usedIndex = new Set<number>();
+    const localKeys = new Set<string>();
+    for (const pair of pairs) {
+      if (usedIndex.has(pair.index) || localKeys.has(pair.key)) continue;
+      usedIndex.add(pair.index);
+      localKeys.add(pair.key);
+      out[pair.index] = pair.key;
+    }
+    let suffix = 2;
+    for (const index of indices) {
+      if (usedIndex.has(index)) continue;
+      let candidate = base;
+      while (localKeys.has(candidate)) {
+        candidate = `${base}#${suffix}`;
+        suffix += 1;
+      }
+      localKeys.add(candidate);
+      out[index] = candidate;
+    }
+  }
+  return out;
 }
 
 /** 按近 7 日均耗估算当前可用量还能用几天；没有可用量或没有消耗时返回 undefined（不估算）。 */

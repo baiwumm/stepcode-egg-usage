@@ -1,4 +1,7 @@
 import { openSync, readSync, closeSync, statSync } from "node:fs";
+import { probeStepCodePort, PROBE_PATH } from "../client.ts";
+
+export { PROBE_PATH };
 
 export interface PortCandidate {
   port: number;
@@ -72,39 +75,23 @@ export interface ProbeOptions {
   fetchImpl?: typeof fetch;
 }
 
-export const PROBE_PATH = "/api/v1/__stepcode_usage_dashboard_probe";
-
 /**
- * 零成本探活：服务端在路由分发之前就校验 cookie，所以未授权永远是 401，
- * 授权通过后未知路径返回 404。既不动上游额度接口，也不产生计费调用。
+ * 零成本探活（HTTP 实现统一收口在 src/client.ts）：未授权恒 401，授权通过后未知路径恒 404。
+ * 只把 404 判为命中，避免把其它本地服务的 200 页面误认成 StepCode。
  */
 export async function probePort(port: number, options: ProbeOptions): Promise<ProbeResult> {
-  const doFetch = options.fetchImpl ?? fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 2500);
-  try {
-    const response = await doFetch(`http://127.0.0.1:${port}${PROBE_PATH}`, {
-      method: "GET",
-      headers: { cookie: options.cookie, accept: "application/json" },
-      redirect: "error",
-      signal: controller.signal,
-    });
-    // 读完并丢弃 body，避免连接悬挂
-    await response.arrayBuffer().catch(() => undefined);
-    if (response.status === 401 || response.status === 403) return "unauthorized";
-    if (response.status === 404 || response.status === 200 || response.status === 204) return "ok";
-    return "closed";
-  } catch {
-    return "closed";
-  } finally {
-    clearTimeout(timer);
-  }
+  return probeStepCodePort(port, options.cookie, {
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
 }
 
 export interface ResolvePortInput {
   logPath: string;
   cookie: string;
   portOverride?: number;
+  /** 上次认证通过的端口，排在日志候选之前优先快探（显式 portOverride 仍最高优先） */
+  preferredPort?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }
@@ -127,7 +114,10 @@ export async function resolvePort(input: ResolvePortInput): Promise<ResolvePortR
   }
 
   const fromLog = parsePortCandidates(logText).map((entry) => entry.port);
-  const ordered = input.portOverride ? [input.portOverride, ...fromLog.filter((p) => p !== input.portOverride)] : fromLog;
+  const rawOrdered = [input.portOverride, input.preferredPort, ...fromLog].filter(
+    (port): port is number => typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535,
+  );
+  const ordered = [...new Set(rawOrdered)];
   const candidates = ordered.slice(0, 12);
   if (candidates.length === 0) return { candidates, tried: [], reason: "no-candidates", logPath: input.logPath };
 

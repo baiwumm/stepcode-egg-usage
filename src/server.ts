@@ -18,6 +18,13 @@ const MIME: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+const SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+};
+
 export interface ServerHandle {
   url: string;
   port: number;
@@ -25,14 +32,42 @@ export interface ServerHandle {
 }
 
 function isLoopbackHost(host: string | undefined): boolean {
-  if (!host) return true;
-  const hostname = host.replace(/:\d+$/u, "").toLowerCase();
+  if (!host || !host.trim()) return false;
+  const value = host.trim().toLowerCase();
+  let hostname: string;
+  if (value.startsWith("[")) {
+    const end = value.indexOf("]");
+    if (end === -1) return false;
+    hostname = value.slice(0, end + 1);
+    const rest = value.slice(end + 1);
+    if (rest !== "" && !/^:\d+$/u.test(rest)) return false;
+  } else {
+    const parts = value.split(":");
+    if (parts.length > 2) return false;
+    if (parts.length === 2 && !/^\d+$/u.test(parts[1]!)) return false;
+    hostname = parts[0] ?? "";
+  }
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
+}
+
+/** Origin 必须与请求的 Host 完全同源（同协议、同主机名、同端口），拒绝任意其它本地端口发起的跨源刷新。 */
+function isSameOrigin(origin: string | undefined, host: string | undefined): boolean {
+  if (!origin) return true; // 本机 curl / 脚本无 Origin，按约定允许
+  if (!host) return false;
+  try {
+    const originUrl = new URL(origin);
+    if (originUrl.protocol !== "http:" || originUrl.username || originUrl.password) return false;
+    const hostUrl = new URL(`http://${host}`);
+    return originUrl.origin.toLowerCase() === hostUrl.origin.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
   response.writeHead(status, {
+    ...SECURITY_HEADERS,
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
     "content-length": Buffer.byteLength(payload),
@@ -41,12 +76,22 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
 }
 
 function sendText(response: ServerResponse, status: number, text: string): void {
-  response.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+  response.writeHead(status, {
+    ...SECURITY_HEADERS,
+    "content-type": "text/plain; charset=utf-8",
+    "cache-control": "no-store",
+  });
   response.end(text);
 }
 
 async function serveStatic(response: ServerResponse, pathname: string): Promise<void> {
-  const relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname.replace(/^\/+/, ""));
+  let relative: string;
+  try {
+    relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname.replace(/^\/+/u, ""));
+  } catch {
+    sendText(response, 400, "Bad request");
+    return;
+  }
   const target = resolve(join(PUBLIC_DIR, normalize(relative)));
   // 比到分隔符：只比前缀会把 public-evil/ 这类兄弟目录也放进来
   if (!target.startsWith(`${PUBLIC_DIR}${sep}`)) {
@@ -58,6 +103,7 @@ async function serveStatic(response: ServerResponse, pathname: string): Promise<
     if (!info.isFile()) throw new Error("not a file");
     const body = await readFile(target);
     response.writeHead(200, {
+      ...SECURITY_HEADERS,
       "content-type": MIME[extname(target).toLowerCase()] ?? "application/octet-stream",
       "cache-control": "no-cache",
       "content-length": body.byteLength,
@@ -69,31 +115,42 @@ async function serveStatic(response: ServerResponse, pathname: string): Promise<
 }
 
 /**
- * 本地只读看板服务。只监听 127.0.0.1：
- * - GET  /api/state    聚合后的快照（不含任何凭证）
- * - POST /api/refresh  强制 fresh=1 刷新
+ * 本地只读看板服务。固定只监听 127.0.0.1：
+ * - GET  /api/state    聚合后的快照（不含任何凭证；启动初期短暂等待首刷）
+ * - POST /api/refresh  强制 fresh=1 刷新（同源或无 Origin）
  * - GET  /api/config   只读配置（路径用于排错，不含密钥）
  */
 export async function startServer(
   service: StepCodeService,
   config: DashboardConfig,
-  options: { port?: number; host?: string } = {},
+  options: { port?: number } = {},
 ): Promise<ServerHandle> {
-  const host = options.host ?? "127.0.0.1";
+  const host = "127.0.0.1";
   const server = createServer((request, response) => {
     void handle(request, response).catch((error: unknown) => {
-      sendJson(response, 500, { error: (error as Error).message });
+      if (!response.headersSent) {
+        sendJson(response, 500, { error: (error as Error).message });
+      } else {
+        response.end();
+      }
     });
   });
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const url = new URL(request.url ?? "/", `http://${host}`);
     if (!isLoopbackHost(request.headers.host)) {
       sendText(response, 403, "Forbidden");
       return;
     }
+    let url: URL;
+    try {
+      url = new URL(request.url ?? "/", `http://${request.headers.host}`);
+    } catch {
+      sendText(response, 400, "Bad request");
+      return;
+    }
 
     if (url.pathname === "/api/state" && request.method === "GET") {
+      if (typeof service.waitForInitial === "function") await service.waitForInitial(2500);
       sendJson(response, 200, service.getState());
       return;
     }
@@ -106,9 +163,7 @@ export async function startServer(
         sendJson(response, 405, { error: "Method not allowed" });
         return;
       }
-      // 只接受本机页面的调用：带 Origin 的必须是回环地址
-      const origin = request.headers.origin;
-      if (origin && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/u.test(origin)) {
+      if (!isSameOrigin(request.headers.origin, request.headers.host)) {
         sendJson(response, 403, { error: "Forbidden" });
         return;
       }
@@ -135,6 +190,7 @@ export async function startServer(
     close: () =>
       new Promise<void>((resolveClose, rejectClose) => {
         server.close((error) => (error ? rejectClose(error) : resolveClose()));
+        server.closeIdleConnections?.();
       }),
   };
 }
@@ -144,13 +200,17 @@ async function listenWithFallback(
   host: string,
   desired: number,
 ): Promise<number> {
+  if (!Number.isInteger(desired) || desired < 1 || desired > 65535) {
+    throw new Error(`非法监听端口：${String(desired)}（应为 1-65535 的整数）`);
+  }
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const port = desired + attempt;
-    const ok = await new Promise<boolean>((resolveListen) => {
+    if (port > 65535) break;
+    const ok = await new Promise<boolean>((resolveListen, rejectListen) => {
       const onError = (error: NodeJS.ErrnoException): void => {
         server.off("listening", onListening);
         if (error.code === "EADDRINUSE") resolveListen(false);
-        else resolveListen(false);
+        else rejectListen(error);
       };
       const onListening = (): void => {
         server.off("error", onError);
@@ -158,9 +218,13 @@ async function listenWithFallback(
       };
       server.once("error", onError);
       server.once("listening", onListening);
-      server.listen(port, host);
+      try {
+        server.listen(port, host);
+      } catch (error) {
+        rejectListen(error);
+      }
     });
     if (ok) return port;
   }
-  throw new Error(`无法在 ${desired} 起的 12 个端口上监听`);
+  throw new Error(`无法在 ${desired} 起的可用端口上监听（连续 12 个端口均被占用或超出范围）`);
 }

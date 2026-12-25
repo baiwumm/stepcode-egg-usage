@@ -20,7 +20,7 @@
 
 - **secret 的流转边界**：`src/stepcode/secret.ts` 是否只在内存中使用；是否可能进日志、`/api/state`、错误信息或落盘
 - **只读白名单**：`src/client.ts` 的路径白名单能否被绕过（方法、重定向、路径拼接）
-- **本机边界**：`src/server.ts` 的 127.0.0.1 监听与 `Host` 头校验、`POST /api/refresh` 的 Origin 检查能否被绕过
+- **本机边界**：`src/server.ts` 固定 127.0.0.1 监听、强制要求回环 `Host` 头（缺失即 403）、`POST /api/refresh` 要求无 Origin 或与 `Host` 完全同源的 http Origin（跨端口 localhost 拒绝）、CSP / `nosniff` 安全头能否被绕过
 - **快照库内容**：`data.db` 是否可能混入凭据或敏感数据
 - **静态资源服务**：`serveStatic` 的路径检查是否可能目录穿越
 - **配置文件**：`config.json` 与 `labels.json` 是否可能被注入敏感字段

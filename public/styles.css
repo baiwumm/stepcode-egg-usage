@@ -1,70 +1,95 @@
-/* ---------- 手绘纸面风格：活动额度概览卡、图表、表格、时间线、提示 ---------- */
+/* ---------- 手绘纸面风格：概览卡、图表、表格、时间线、提示 ---------- */
 
-/* ---------- 活动额度概览 ---------- */
+/* ---------- 活动额度概览：固定 4 列 / 2 列网格，不旋转卡片本体，保证数字共基线 ---------- */
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
+  align-items: stretch;
+  transition: opacity 0.15s ease;
+}
+
+.stats.is-offline {
+  opacity: 0.8;
 }
 
 .stat {
-  padding: 14px 16px 15px;
-}
-
-.stats > .card:nth-child(2n) {
-  transform: rotate(0.18deg);
-}
-
-.stats > .card:nth-child(2n + 1) {
-  transform: rotate(-0.26deg);
+  padding: 15px 18px 15px;
+  display: flex;
+  flex-direction: column;
 }
 
 .stat__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12.5px;
   color: var(--text-dim);
+}
+
+.stat__tag {
+  font-family: var(--font-num);
+  font-size: 11px;
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 14%, var(--panel-2));
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--text-mute));
+  border-radius: 999px;
+  padding: 0 6px;
 }
 
 .stat__value {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  margin-top: 4px;
+  margin-top: 5px;
 }
 
 .stat__num {
   font-family: "Kevin Sans", var(--font-num);
-  font-size: 27px;
+  font-size: 29px;
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.stat__unit {
-  font-size: 12px;
-  color: var(--text-mute);
+.stat__notes {
+  margin-top: 8px;
+  display: grid;
+  gap: 1px;
+  min-height: 38px;
 }
 
 .stat__note {
-  margin-top: 4px;
-  font-family: var(--font-num);
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+
+.stat__note--sub {
   color: var(--text-mute);
 }
 
 .stat--ok .stat__num {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .stat--warn .stat__num {
-  color: var(--red);
+  color: var(--amber-ink);
 }
 
-.skeleton--stat {
-  min-height: 92px;
-}
+/* ---------- 图表 ---------- */
 
-/* ---------- 图表容器 ---------- */
+.chart-caption {
+  margin: -6px 0 8px;
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  color: var(--text-mute);
+  font-variant-numeric: tabular-nums;
+}
 
 .chart__body {
   position: relative;
@@ -74,7 +99,13 @@
   display: block;
   width: 100%;
   height: auto;
-  overflow: visible;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.chart__body svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .chart__empty {
@@ -85,25 +116,9 @@
   padding: 12px;
   font-size: 12.5px;
   text-align: center;
-  color: var(--text-mute);
-  background: color-mix(in oklab, var(--panel) 78%, transparent);
+  color: var(--text-dim);
+  background: color-mix(in oklab, var(--panel) 82%, transparent);
   border-radius: var(--radius-sm);
-}
-
-.legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--text-mute);
-}
-
-.legend i {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--text);
-  border-radius: 3px 2px 4px 2px / 2px 4px 2px 3px;
-  display: inline-block;
 }
 
 .tip {
@@ -111,7 +126,7 @@
   z-index: 60;
   pointer-events: none;
   padding: 8px 11px;
-  max-width: 260px;
+  max-width: 280px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--text);
@@ -142,13 +157,67 @@
   font-weight: 600;
 }
 
+.tip .tip-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- 表格 ---------- */
+
+.table-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: var(--panel-2);
+  border: 1.5px solid var(--text);
+  border-radius: 999px 940px 980px 950px / 950px 980px 940px 999px;
+}
+
+.seg__btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-hand);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  padding: 2px 12px 3px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.seg__btn:hover:not(.is-active) {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.seg__btn.is-active {
+  background: var(--btn-face);
+  color: var(--text);
+  box-shadow: 1px 1px 0 var(--ink-shadow-strong);
+}
+
+.seg--sm .seg__btn {
+  font-size: 11.5px;
+  padding: 0 8px 1px;
+}
 
 .table-card {
   overflow: hidden;
+  box-shadow: 3px 4px 0 var(--ink-shadow);
 }
 
 .table-card::before {
+  border-width: 1.5px;
   filter: none;
 }
 
@@ -164,24 +233,21 @@ table {
 }
 
 thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   text-align: left;
   font-family: var(--font-hand);
   font-weight: 700;
   font-size: 12px;
   letter-spacing: 0.03em;
   color: var(--text-dim);
-  padding: 11px 14px;
+  padding: 10px 14px;
   background: var(--panel-2);
-  border-bottom: 2px solid var(--text);
+  border-bottom: 1.5px solid var(--text);
   white-space: nowrap;
 }
 
 tbody td {
   padding: 12px 14px;
-  border-bottom: 1.5px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
   vertical-align: middle;
 }
 
@@ -204,11 +270,28 @@ tbody tr:hover {
   white-space: nowrap;
 }
 
+.num-used {
+  color: var(--text-dim);
+}
+
+.num-warn {
+  color: var(--amber-ink);
+  font-weight: 700;
+}
+
+.text-mute {
+  color: var(--text-mute);
+}
+
+.cell-main {
+  min-width: 170px;
+}
+
 .cell-name {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 170px;
+  min-width: 160px;
 }
 
 .cell-name__title {
@@ -217,14 +300,22 @@ tbody tr:hover {
 }
 
 .cell-name__sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-mute);
   font-family: var(--font-num);
 }
 
+.cell-claim {
+  font-family: var(--font-num);
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .bar-mini {
   position: relative;
-  width: 74px;
+  width: 64px;
   height: 8px;
   display: inline-block;
   vertical-align: middle;
@@ -255,29 +346,24 @@ tbody tr:hover {
   transform: rotate(-1deg);
 }
 
-/*
- * 状态标记：参考 Looseleaf 的 badge——实色底 + 墨线描边（默认）、荧光笔划过（secondary）。
- * 只改颜色与底色，形状、描边宽度沿用 .chip。
- */
 .chip--ok {
-  color: color-mix(in srgb, var(--green) 82%, var(--text));
+  color: var(--green-ink);
   border-color: color-mix(in srgb, var(--green) 62%, var(--text));
-  background: color-mix(in srgb, var(--green) 18%, var(--panel-2));
+  background: color-mix(in srgb, var(--green) 15%, var(--panel-2));
 }
 
 .chip--warn {
-  color: color-mix(in srgb, var(--amber) 82%, var(--text));
+  color: var(--amber-ink);
   border-color: color-mix(in srgb, var(--amber) 62%, var(--text));
-  background: color-mix(in srgb, var(--amber) 20%, var(--panel-2));
+  background: color-mix(in srgb, var(--amber) 18%, var(--panel-2));
 }
 
 .chip--bad {
-  color: color-mix(in srgb, var(--red) 82%, var(--text));
+  color: var(--danger-ink);
   border-color: color-mix(in srgb, var(--red) 62%, var(--text));
-  background: color-mix(in srgb, var(--red) 16%, var(--panel-2));
+  background: color-mix(in srgb, var(--red) 14%, var(--panel-2));
 }
 
-/* 已过期：褪成铅笔灰、虚线边；文字仍用次要色，保证小字号能看清 */
 .chip--past {
   color: var(--text-dim);
   border-color: color-mix(in srgb, var(--text-mute) 60%, transparent);
@@ -285,35 +371,62 @@ tbody tr:hover {
   background: transparent;
 }
 
-/* 已用完：一层半透明铅笔灰当荧光笔底，文字用墨色；深浅两个主题都能看清 */
 .chip--done {
   color: var(--text);
   border-color: color-mix(in srgb, var(--text-mute) 45%, transparent);
-  background: color-mix(in srgb, var(--text-mute) 22%, transparent);
+  background: color-mix(in srgb, var(--text-mute) 20%, transparent);
 }
 
 .chip--mute {
-  color: var(--text-mute);
-  border-color: var(--text-mute);
+  color: var(--text-dim);
+  border-color: color-mix(in srgb, var(--text-mute) 70%, transparent);
 }
 
-/* 明细表里的小字：可用时段一行省略，完整内容在 title 里 */
+.status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.status-code {
+  font-family: var(--font-num);
+  font-size: 11px;
+  color: var(--text-mute);
+}
+
+.status-extra {
+  font-family: var(--font-num);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.round-link {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .cell-name__rule {
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-mute);
 }
 
-/* 有效期至：完整时间不折行，列宽不够时让表格横向滚动 */
 .exp {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .exp--soon {
-  color: var(--amber);
+  color: var(--amber-ink);
   font-weight: 700;
 }
 
@@ -337,21 +450,35 @@ tbody tr:hover {
 .panel__head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  margin-bottom: 14px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 10px;
   padding-bottom: 8px;
   border-bottom: 1.5px dashed var(--border);
 }
 
 .panel__title {
-  font-size: 14px;
+  flex: none;
+  margin: 0;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--text);
 }
 
-.panel__hint {
+.panel__side {
   margin-left: auto;
-  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.panel__hint {
+  flex: 1 1 260px;
+  margin-left: auto;
+  text-align: right;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--text-mute);
 }
 
@@ -363,12 +490,14 @@ tbody tr:hover {
   gap: 0;
   max-height: 340px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 .tl-item {
   position: relative;
-  padding: 0 0 16px 20px;
+  padding: 0 0 15px 20px;
   margin-left: 4px;
   border-left: 1.5px dashed var(--border);
 }
@@ -393,13 +522,14 @@ tbody tr:hover {
 .tl-item__top {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
 }
 
 .tl-item__time {
   font-family: var(--font-num);
-  font-size: 11px;
-  color: var(--text-mute);
+  font-size: 11.5px;
+  color: var(--text-dim);
 }
 
 .tl-item__amount {
@@ -407,7 +537,8 @@ tbody tr:hover {
   font-family: var(--font-num);
   font-size: 13px;
   font-weight: 700;
-  color: var(--amber);
+  color: var(--amber-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .tl-item__name {
@@ -417,8 +548,15 @@ tbody tr:hover {
 }
 
 .tl-item__sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-mute);
+  margin-top: 2px;
+}
+
+.tl-item__adjust {
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  color: var(--amber-ink);
   margin-top: 2px;
 }
 
@@ -429,14 +567,14 @@ tbody tr:hover {
   display: flex;
   align-items: flex-start;
   gap: 11px;
-  padding: 12px 16px;
-  margin-bottom: 18px;
+  padding: 11px 15px;
+  margin-top: 4px;
+  margin-bottom: 4px;
   font-size: 13.5px;
   color: var(--text-dim);
   background: color-mix(in oklab, var(--amber) 13%, var(--panel));
   border-radius: var(--radius);
   box-shadow: 3px 3px 0 var(--ink-shadow);
-  transform: rotate(-0.12deg);
 }
 
 .banner::before {
@@ -454,7 +592,7 @@ tbody tr:hover {
   width: 20px;
   height: 20px;
   margin-top: 1px;
-  color: var(--amber);
+  color: var(--amber-ink);
 }
 
 .banner strong {
@@ -466,7 +604,7 @@ tbody tr:hover {
   display: block;
   margin-top: 3px;
   font-size: 12px;
-  color: var(--text-mute);
+  color: var(--text-dim);
   font-family: var(--font-num);
   word-break: break-all;
 }
@@ -480,7 +618,7 @@ tbody tr:hover {
 }
 
 .banner--bad .banner__icon {
-  color: var(--red);
+  color: var(--danger-ink);
 }
 
 /* ---------- 空态 ---------- */
@@ -489,47 +627,29 @@ tbody tr:hover {
   display: grid;
   justify-items: center;
   gap: 6px;
-  padding: 54px 24px;
+  padding: 40px 24px;
   text-align: center;
 }
 
-.empty__mark {
-  width: 46px;
-  height: 46px;
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border: 1.5px solid var(--text);
-  border-radius: 12px 9px 13px 8px / 9px 12px 8px 13px;
-}
-
 .empty__doodle {
-  width: 92px;
-  height: 72px;
+  width: 88px;
+  height: 68px;
   margin-bottom: 2px;
   color: var(--text-mute);
   transform: rotate(-1.5deg);
 }
 
 .empty__title {
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text);
 }
 
 .empty__sub {
-  max-width: 420px;
-  font-size: 13px;
-  color: var(--text-mute);
-  line-height: 1.65;
-}
-
-.empty__sub code {
-  font-family: var(--font-num);
-  font-size: 11px;
+  max-width: 440px;
+  font-size: 12.5px;
   color: var(--text-dim);
-  word-break: break-all;
+  line-height: 1.65;
 }
 
 /* ---------- 页脚 ---------- */
@@ -539,7 +659,7 @@ tbody tr:hover {
   flex-wrap: wrap;
   gap: 8px 18px;
   align-items: center;
-  margin-top: 30px;
+  margin-top: 28px;
   padding-top: 14px;
   font-size: 11.5px;
   color: var(--text-mute);
@@ -565,23 +685,231 @@ tbody tr:hover {
   }
 }
 
+@media (max-width: 960px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
   .wrap {
-    padding: 18px 14px 56px;
+    padding: 14px 12px 48px;
   }
+
   .topbar {
     flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 10px 0 12px;
+    margin-bottom: 4px;
+  }
+
+  .topbar__spacer {
+    display: none;
+  }
+
+  .brand {
+    order: 1;
+  }
+
+  .brand__mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .brand__title {
+    font-size: 17px;
+  }
+
+  .brand__sub {
+    display: none;
+  }
+
+  .conn {
+    order: 2;
+    margin-left: auto;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  /* 手机端保留最后更新时间，不隐藏 */
+  .updated {
+    order: 3;
+    margin-right: auto;
+    font-size: 11.5px;
+  }
+
+  .btn--primary {
+    order: 4;
+    height: 34px;
+    padding: 0 12px;
+  }
+
+  .btn--icon {
+    order: 5;
+    width: 34px;
+    height: 34px;
+  }
+
+  .section {
+    margin-top: 18px;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .stat {
+    padding: 12px 13px;
+  }
+
+  .stat__num {
+    font-size: 22px;
+  }
+
+  .stat__notes {
+    min-height: 54px;
+  }
+
+  .section__head--table {
+    flex-direction: column;
+    align-items: stretch;
     gap: 10px;
   }
-  .brand__sub,
-  .updated {
+
+  .table-toolbar {
+    justify-content: space-between;
+  }
+
+  /* 手机端把表格行变成带字段标签的纸面小卡片，所有列（含「剩余」）都可见 */
+  .table-card {
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .table-card::before {
     display: none;
   }
-  table {
+
+  .table-wrap {
+    overflow-x: visible;
+  }
+
+  #grants-table {
+    display: block;
     font-size: 12.5px;
   }
-  thead th:nth-child(4),
-  tbody td:nth-child(4) {
+
+  #grants-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  #grants-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  #grants-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px 12px;
+    padding: 12px 14px;
+    background: var(--panel);
+    border-radius: var(--radius);
+    box-shadow: 2px 3px 0 var(--ink-shadow);
+  }
+
+  #grants-table tbody tr::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1.5px solid var(--text);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  #grants-table tbody tr {
+    position: relative;
+  }
+
+  #grants-table tbody tr:hover {
+    background: var(--panel);
+  }
+
+  #grants-table tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  #grants-table tbody td::before {
+    content: attr(data-label);
+    font-family: var(--font-hand);
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--text-mute);
+  }
+
+  #grants-table tbody td.cell-main,
+  #grants-table tbody td.cell-status {
+    grid-column: 1 / -1;
+  }
+
+  #grants-table tbody td.cell-main::before {
     display: none;
+  }
+
+  #grants-table tbody td.cell-name__sub,
+  #grants-table tbody td.cell-claim {
+    font-size: 12px;
+  }
+
+  #grants-table tbody .bar-mini {
+    display: none;
+  }
+
+  #grants-table tbody .cell-status .status-stack {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  #grants-table tbody tr.row--empty {
+    display: block;
+  }
+
+  #grants-table tbody td.empty-cell {
+    display: block;
+  }
+
+  #grants-table tbody td.empty-cell::before {
+    display: none;
+  }
+
+  .panel__hint {
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .panel__side {
+    margin-left: 0;
+  }
+
+  .foot {
+    font-size: 11px;
   }
 }

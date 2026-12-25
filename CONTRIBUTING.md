@@ -10,11 +10,12 @@
 ## 本地启动
 
 ```bash
-node src/cli.ts          # 起看板（需要本机装有 StepCode 且已登录）
-npm test                 # 单元测试，不依赖 StepCode，fixtures 驱动
+node src/cli.ts          # 起看板（需要本机装有 StepCode 且已登录；已在运行则复用现有实例）
+node src/cli.ts once     # 取一次数据打印（默认只读不落库，加 --record 才写快照）
+npm test                 # 单元测试，不依赖 StepCode，fixtures + 前端纯展示映射驱动
 ```
 
-没有 StepCode 的环境只跑 `npm test` 即可；`npm run check` 里的 `once --dry-run` 需要本机日志与密钥。
+没有 StepCode 的环境只跑 `npm test` 即可；`npm run check` 里的 `once --dry-run` 需要本机日志与密钥（但不写库）。
 
 ## 提交前必须通过
 
@@ -22,11 +23,14 @@ npm test                 # 单元测试，不依赖 StepCode，fixtures 驱动
 npm test        # 或跑全量门禁 npm run check（含 dry-run，需要本机 StepCode）
 ```
 
-改过 `public/` 下的文件还要做一遍语法检查，并在浏览器里看一眼：
+改过 `public/` 下的文件除了做语法检查，还要给纯展示映射补单测，并在浏览器里看一眼桌面与窄屏：
 
 ```bash
 for f in public/*.js; do node --check "$f"; done
 ```
+
+前端测试约定：口径卡、状态映射、格式化与抽样等纯函数挂在 `public/format.js`（`Fmt`）与 `public/app.js`（`SCUView`）上，
+通过 Node 原生 `node --test` 直接断言（见 `test/aggregate.test.ts` 前端测试段），不引入 jsdom 或打包器。CI 在 Windows 和 Ubuntu、Node 22.18.0 与 24 上跑。
 
 ## 提交信息
 

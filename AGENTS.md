@@ -23,8 +23,8 @@ StepCode 自己的面板已有。
 | `src/service.ts` | 刷新编排：端口解析、401 重签重试、降级状态、快照写入 |
 | `src/client.ts` | 只读白名单客户端（写死 5 条 GET 路径） |
 | `src/aggregate.ts` | 分池、活动额度口径、出现记录 |
-| `src/store.ts` | `node:sqlite` 快照库 |
-| `src/config.ts` | 配置读写（路径 / 端口 / 刷新间隔 / 主题） |
+| `src/store.ts` | `node:sqlite` 快照库（WAL、事务、逻辑键与自动备份迁移） |
+| `src/config.ts` | 配置读取（路径 / 端口 / 刷新间隔 / 主题，手工 config.json）与状态码文案 |
 | `src/stepcode/` | 路径解析、密钥与 Cookie、端口探活、金额解析、响应校验 |
 | `public/` | 原生前端：`index.html`、`app.js`、`charts.js`、`format.js`、`styles.css`、`theme.css`、自托管字体 |
 | `test/` | `node --test`；`fixtures/` 里既有构造样例，也有真实响应（`real-*.json`） |
@@ -38,43 +38,60 @@ StepCode 自己的面板已有。
 | 测试 | `npm test` |
 | 提交前门禁 | `npm run check`（测试 + `once --dry-run`） |
 
-本机为 Git Bash：用 POSIX 语法（`ls` / `mv` / `rm`），路径写正斜杠。常用参数：`--port <n>`、`--no-open`、
-`--log <path>`、`--secret <path>`。
+本机为 Git Bash：用 POSIX 语法（`ls` / `mv` / `rm`），路径写正斜杠。常用参数：`--port <n>`（看板自身端口）、
+`--stepcode-port <n>`（上游 StepCode 端口）、`--no-open`、`--log <path>`、`--secret <path>`。`once` 默认只读不落库，
+加 `--record` 才写快照。不带 `--port` 启动时若默认端口已有本看板在跑则复用原实例，不重复起写库进程。
 
 ## 硬性约束
 
 1. **零依赖**：不引入第三方运行时或开发依赖，不引入构建 / 打包步骤；前端只用浏览器原生能力。
-2. **只读白名单纯由代码保证**：读接口只在 `src/client.ts` 写死（`/api/v1/account/plan/usage`、
-   `/api/v1/account/plan`、`/api/v1/account/balance`、`/api/v1/credit-campaigns/grants`、
-   `/api/v1/credit-campaigns`），只允许 GET、禁止重定向、20s 超时、8MB 上限。任何调用方都不能拿到
-   「随便发一个请求」的能力；新增端点须先说明用途再改白名单。实际请求 3 条（`plan/usage`、`grants`、
-   `credit-campaigns`）；`account/plan` 与 `account/balance` 仍在白名单内但未被调用。
+2. **只读白名单与唯一 HTTP 出口**：业务读接口与固定探活路径（`/api/v1/__stepcode_usage_dashboard_probe`）都在
+   `src/client.ts` 写死并发出（业务路径 `/api/v1/account/plan/usage`、`/api/v1/account/plan`、`/api/v1/account/balance`、
+   `/api/v1/credit-campaigns/grants`、`/api/v1/credit-campaigns`），只允许 GET、禁止重定向；业务接口 **20s 超时覆盖响应体读取**、
+   **8MB 流式字节上限实时取消**（探活直接取消 body，未知路径只有 404 判命中）。任何调用方都不能拿到「随便发一个请求」的能力；
+   新增端点须先说明用途再改白名单。实际请求 3 条业务接口（`plan/usage`、`grants`、`credit-campaigns`）；
+   `account/plan` 与 `account/balance` 仍在白名单内但未被调用。
 3. **密钥边界**：`web-auth-secret` 是全权凭证，不是只读凭证。它只在 `src/stepcode/secret.ts` 出现一次，
    不进日志、不进 `/api/state`、不进错误信息；Cookie 每次现签、只存内存、不落盘；401 时丢弃并重签一次。
-4. **不可越过本机边界**：服务只监听 `127.0.0.1`，且每个请求的 `Host` 头必须是回环地址（否则 403）；
-   `POST /api/refresh` 只接受本机页面或无 Origin 的请求。
-   配置文件只存路径 / 端口 / 刷新间隔 / 主题，永不存密钥；`labels.json` 是唯一的例外，也只存状态码文案。
+4. **不可越过本机边界**：服务固定只监听 `127.0.0.1`（不接受外部 host 参数），每个请求的 `Host` 头**必须存在**且是回环地址
+   （含无 Host 的 HTTP/1.0 在内，否则 403）；`POST /api/refresh` 只接受无 Origin 或 `Origin` 与 `Host` **完全同源**（同 http 主机名与端口）的请求。
+   响应带 CSP（`script-src 'self'`，页面无内联脚本）、`nosniff`、`Referrer-Policy`。
+   配置文件只存路径 / 端口 / 刷新间隔 / 主题，永不存密钥（程序不写 `config.json`）；`labels.json` 只存状态码文案并过滤原型键。
 5. **不碰 StepCode 自身**：不改 StepCode 安装目录、不碰它的 Cookie 数据库、不复制登录刷新协议。只读日志、
    `web-auth-secret` 与白名单 GET 接口。
-6. **端口不能只取最后一条 `starting`**：应用每次重启都会新增日志行，旧实例可能已退出。候选端口要逆序去重后
-   逐个探活（未授权恒 401、未知路径 404），第一个认证通过的才是当前实例。
-7. **额度口径以逐笔 grant 求和为准**：上游 `grants.total` 只统计当前有效额度（实测全部过期后返回 `"0"`）。
-   关系必须自洽：累计领取 = 已用（含已过期那部分）+ 已过期未用 + 当前可用。上游没有领取时间字段：看板启用后
-   才出现的额度只给「两次观测之间」的出现区间，启用前已存在的只标「启用前已有」；两者都是观测值。明细列名保留
-   「领取时间」（操作者指定），但它的值就是看板首次看到这笔额度的观测时刻，启用前已存在的显示 `--`；表头悬停、单元格
-   悬停与“额度出现记录”的副标题都写明这一点，不得让读者以为它来自上游。明细只按批次编号倒序（编号大的在前），不看可用与过期状态；
-   同一批次内按到期时间倒序（晚到期的在前），再比剩余量。同一 `expireAt` 的多笔
-   归为一个「到期批次」，只做归并展示、不改变逐笔口径；「还能用几天」= 当前可用 ÷ 近 7 日活动额度自身消耗
-   （窗口内活动额度无消耗时回退为全部额度总消耗，卡片注明口径），是估算，无可用量或无消耗时不给天数。
-   `/api/v1/credit-campaigns` 的 `state` / `waitReason` / `ineligibleReason`
-   是上游数字码，原样展示、不猜语义；`verifyUrl` 只有 http(s) 才渲染成链接。
-8. **刷新语义**：自动刷新不带 `fresh`（吃服务端 60s 缓存，默认 180s 一次）；手动刷新与窗口聚焦才带 `fresh=1`。
-9. **样式是手绘纸面风**：纸色底 + 墨线卡片 + 硬偏移投影，墨线由种子化 `feDisplacementMap` 抖动生成（只抖描边，
-   不抖文字）。Latin / 数字用自托管 Kevin Sans，中文用系统楷体，表格数字用等宽字体。浅色纸为默认，深色是
-   「黑板」主题，切换后记住选择。新增配色与阴影沿用 `styles.css` / `theme.css` 的变量，不写死颜色。
-10. **测试**：`test/fixtures/real-*.json` 是真实响应样本，用于固定上游形状；改解析逻辑时先看它们，不要为了让
-    测试通过去改样本。上游 `status` / `usableNow` 的语义由上游定义，看板只展示，不做业务判断。
-11. **文档与实现同步**：行为、参数、数据来源或口径变了就回写 `README.md`；已知限制变化也要一并更新。
+6. **端口不能只取最后一条 `starting`**：候选端口逆序去重后逐个探活（上次成功端口优先、未授权恒 401、未知路径只有 404 算认证通过），
+   第一个认证通过的才是当前实例；探活优先快探上次成功端口。
+7. **额度口径与展示必须自洽**：上游 `grants.total` 只统计当前有效额度，累计一律按逐笔 grant 求和。四张概览卡为
+   **未过期剩余 / 累计领取 / 已用 / 过期未用**，恒等式：**累计领取 = 已用（含已过期那部分）+ 过期未用 + 未过期剩余**。
+   `过期未用` 绑定 `expiredResidual`（0 是真零、文案「没有过期浪费」，不是总剩余）；`未过期剩余` 绑定 `pool.remaining`，
+   副标题写明当前可用（`usableResidual`）与暂不可用部分，笔数用未过期笔数 `activeCount` 而非 `usableCount`。
+   **从未拿到有效 grants 时四卡显示 `—` 而不是 0**；显式空数组才是确实 0 笔。畸形 HTTP 200（缺 `grants`/`activities` 数组、非 1 业务码、
+   `ready` 无 `dashboard` 等）必须抛错走失败降级，绝不覆盖上次成功数据。紧凑格式旁给千分位精确值，非零小比例显示 `<0.1%`。
+   「还能用几天」= 当前可用（`usableResidual`）÷ 近 7×24h 内真实观测跨度对应的日均活动净消耗（首末真实 grants 观测跨度须 ≥24h，否则不估算并提示；
+   活动无净消耗时回退全部额度近 7 个自然日均耗并注明口径）；估算天数超过最近到期剩余天数时显示「按当前消耗，到期前用不完」。
+8. **观测时间与状态码**：
+   - 上游没有领取时间字段：明细最后一列列名保留「领取时间」（操作者指定），值是逻辑额度首次被看板观测到的时刻，启用前已有显示 `--`
+     （其它缺失字段用 `—`）；出现区间只取 `obs.grants_observed = 1` 的真实 grants 观测时刻，partial 非新鲜观测不得刷新 `last_seen_ms`
+     或伪造出现区间。表头/单元格悬停与“额度出现记录”副标题都写明观测时刻属性。
+   - 明细按 `seriesCode` 数字倒序（同编号内到期晚的在前、再比剩余），无同系列 grant 的活动轮次并入同一排序且不计入合计；
+     主表用「按笔明细 / 按到期归批」分段切换展示，`按到期归批` 中未到期批次的「过期未用」显示 `—`、已到期零浪费才显示 `0`。
+   - `/api/v1/credit-campaigns` 的 `state` / `waitReason` / `ineligibleReason` 与 grant 的 `status` **原样展示、不猜语义**：原始码行内可见
+     （不只放 hover），有 `BUILT_IN_LABELS`/`labels.json` 文案才并列显示；无 grant 轮次对未知码显示中性「无对应发放」，**不得一律写「未领取」**；
+     `verifyUrl` 只有 http(s) 才渲染成 `target="_blank" rel="noopener noreferrer"` 链接。
+9. **刷新语义与并发合并**：服务端自动刷新不带 `fresh`（吃服务端 60s 缓存，默认 180s 一次），前端 45s 静默轮询 `/api/state` 不动刷新按钮
+   （离线/初始化时 3s 重试）；手动刷新与窗口聚焦才带 `fresh=1`（聚焦 60s 内至多一次，忙碌时排队补发）。服务端刷新单飞合并：
+   非 fresh 在跑时收到 fresh 必须补跑一次 fresh 后才 resolve。首刷带 `initializing`，`/api/state` 短暂等待首刷，前端不闪红错和 0。
+10. **样式是手绘纸面风与可达性**：纸色底 + 墨线卡片 + 硬偏移投影，墨线由种子化 `feDisplacementMap` 抖动生成（只抖描边，不抖文字，不抖小图标）。
+    Latin / 数字用 Kevin Sans，中文用系统楷体，表格数字与时间用等宽 `tabular-nums`（`--font-num` 中文回退也走楷体）。浅色纸默认、深色「黑板」，
+    选择存 localStorage 并在样式表前同步恢复防闪白。文字对比度须达 WCAG AA（浅色用 `--text-mute: #766958`、`--amber-ink`、`--green-ink`），
+    新增配色与阴影沿用 `theme.css` / `styles.css` 变量。响应式不得隐藏「剩余/已用」核心字段，窄屏用带 `data-label` 的卡片式表格行，顶栏不透明吸顶。
+11. **测试**：`test/fixtures/real-*.json` 是真实响应样本，禁止为了让测试通过去改样本。上游 `status` / `usableNow` 语义由上游定义。
+    前端口径、状态映射、格式化与抽样纯函数通过 `Fmt` / `SCUView` 暴露给 `node --test` 直接断言；改口径或状态映射必须同步补测试，
+    关键回归至少覆盖：逻辑键面额调整、畸形 200、partial 不落假观测、慢 body 超时与流式超限、并发 fresh、Host 缺失与同源 Origin、前端卡片与轮次映射。
+12. **逻辑键与数据迁移**：`grant_key` 不含可变的 `creditTotal`（base 为 `seriesCode|expireAtMs`，并发槽位用 `#2` 等后缀就近匹配），
+    `first_credit_total` 记首见面额。老库迁移前必须先 `VACUUM INTO` 生成 `data.db.pre-v2.bak` 备份（失败即中止），单事务合并首尾间隔 ≤10 分钟的
+    同 base 面额链并重映射 `grant_used_delta`，迁移幂等。SQLite 开 WAL 与 `busy_timeout = 5000`；`once` 默认只读不写生产库。
+13. **文档与实现同步**：行为、参数、数据来源或口径变了就回写 `README.md` 与本文；已知限制变化也要一并更新。
 
 ## 提交规范
 
@@ -103,6 +120,7 @@ StepCode 自己的面板已有。
     | --- | --- | --- |
     | Freebuff（Freebuff Desktop / Codebuff 桌面端） | `Freebuff <noreply@freebuff.com>` | `Freebuff` |
     | Codebuff（CLI） | `Codebuff <noreply@codebuff.com>` | `Codebuff` |
+    | WorkBuddy（WorkBuddy 桌面端） | `WorkBuddy <noreply@workbuddy.cn>` | `WorkBuddy` |
 
   - 纯人工改动不加任何 AI trailer；`Signed-off-by` 不属于 AI 披露，不要混用。
   - 提交前自检：把信息写到 `"$(git rev-parse --git-dir)/COMMIT_TRAILER_MSG"`（UTF-8，无 BOM），

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUILT_IN_LABELS, loadLabels, mergeLabels } from "../src/config.ts";
+import { BUILT_IN_LABELS, loadConfig, loadLabels, mergeLabels } from "../src/config.ts";
 
 test("labels.json：文件不存在或格式不对时返回空表", () => {
   assert.deepEqual(loadLabels(join(tmpdir(), "scu-labels-missing", "labels.json")), {});
@@ -55,4 +55,30 @@ test("内置文案来自 StepCode 界面 bundle 的状态机，操作者标注�
   // 未触碰的保留
   assert.equal(merged.campaign?.state?.["3"], "已领取");
   assert.equal(merged.grant?.status?.["2"], "发放完成");
+});
+
+test("labels.json 特殊原型键不会污染原型或让 mergeLabels 崩溃", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scu-labels-proto-"));
+  const path = join(dir, "labels.json");
+  writeFileSync(
+    path,
+    JSON.stringify({
+      constructor: { prototype: { polluted: "yes" } },
+      __proto__: { state: { "1": "坏" } },
+      grant: { status: { "2": "发放完成" } },
+    }),
+    "utf8",
+  );
+  const loaded = loadLabels(path);
+  const merged = mergeLabels(BUILT_IN_LABELS, loaded);
+  assert.equal(merged.grant?.status?.["2"], "发放完成");
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(merged, "constructor"), false);
+});
+
+test("端口配置只接受 1-65535 整数，越界回退默认", () => {
+  assert.equal(loadConfig({ servePort: 70_000, portOverride: 0 }).servePort, 4780);
+  assert.equal(loadConfig({ servePort: 70_000, portOverride: 0 }).portOverride, undefined);
+  assert.equal(loadConfig({ servePort: 5000, portOverride: 7_382 }).servePort, 5000);
+  assert.equal(loadConfig({ servePort: 5000, portOverride: 7_382 }).portOverride, 7_382);
 });

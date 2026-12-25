@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { dashboardDataDir, stepcodeLogCandidates, stepcodeSecretPath } from "./stepcode/paths.ts";
 
@@ -52,20 +52,29 @@ export const BUILT_IN_LABELS: Record<string, Record<string, Record<string, strin
   },
 };
 
-/** 合并内置与操作者标注：labels.json 里的值优先。 */
+const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const isSafeKey = (key: string): boolean => !UNSAFE_KEYS.has(key) && Boolean(key.trim());
+
+/** 合并内置与操作者标注：labels.json 里的值优先；跳过会触碰原型链的特殊键。 */
 export function mergeLabels(
   builtin: Record<string, Record<string, Record<string, string>>>,
   operator: Record<string, Record<string, Record<string, string>>>,
 ): Record<string, Record<string, Record<string, string>>> {
   const merged: Record<string, Record<string, Record<string, string>>> = {};
   for (const [kind, fields] of Object.entries(builtin)) {
+    if (!isSafeKey(kind) || !fields || typeof fields !== "object") continue;
     merged[kind] = {};
-    for (const [field, codes] of Object.entries(fields)) merged[kind]![field] = { ...codes };
+    for (const [field, codes] of Object.entries(fields)) {
+      if (isSafeKey(field) && codes && typeof codes === "object") merged[kind]![field] = { ...codes };
+    }
   }
   for (const [kind, fields] of Object.entries(operator)) {
-    merged[kind] ??= {};
+    if (!isSafeKey(kind) || !fields || typeof fields !== "object") continue;
+    if (!Object.prototype.hasOwnProperty.call(merged, kind)) merged[kind] = {};
     for (const [field, codes] of Object.entries(fields)) {
-      merged[kind]![field] = { ...merged[kind]![field], ...codes };
+      if (!isSafeKey(field) || !codes || typeof codes !== "object") continue;
+      const base = Object.prototype.hasOwnProperty.call(merged[kind]!, field) ? merged[kind]![field]! : {};
+      merged[kind]![field] = { ...base, ...codes };
     }
   }
   return merged;
@@ -83,13 +92,13 @@ export function loadLabels(
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const labels: Record<string, Record<string, Record<string, string>>> = {};
     for (const [kind, fields] of Object.entries(parsed)) {
-      if (!fields || typeof fields !== "object" || Array.isArray(fields)) continue;
+      if (!isSafeKey(kind) || !fields || typeof fields !== "object" || Array.isArray(fields)) continue;
       labels[kind] = {};
       for (const [field, codes] of Object.entries(fields)) {
-        if (!codes || typeof codes !== "object" || Array.isArray(codes)) continue;
+        if (!isSafeKey(field) || !codes || typeof codes !== "object" || Array.isArray(codes)) continue;
         labels[kind]![field] = {};
         for (const [code, text] of Object.entries(codes)) {
-          if (!code.trim()) continue;
+          if (!isSafeKey(code)) continue;
           if (typeof text === "string" && text.trim()) labels[kind]![field]![code] = text.trim();
         }
       }
@@ -110,7 +119,7 @@ export function defaultConfig(): DashboardConfig {
     secretPath: stepcodeSecretPath(),
     refreshIntervalMs: 180_000,
     servePort: 4780,
-    theme: "system",
+    theme: "light",
     openBrowser: true,
   };
 }
@@ -120,6 +129,12 @@ function asPositiveInt(value: unknown): number | undefined {
   if (typeof parsed !== "number" || !Number.isFinite(parsed)) return undefined;
   const rounded = Math.trunc(parsed);
   return rounded > 0 ? rounded : undefined;
+}
+
+function asPort(value: unknown): number | undefined {
+  const parsed = typeof value === "string" ? Number(value) : value;
+  if (typeof parsed !== "number" || !Number.isInteger(parsed)) return undefined;
+  return parsed >= 1 && parsed <= 65535 ? parsed : undefined;
 }
 
 export function loadConfig(overrides: Partial<DashboardConfig> = {}): DashboardConfig {
@@ -136,10 +151,10 @@ export function loadConfig(overrides: Partial<DashboardConfig> = {}): DashboardC
   const logPath = typeof merged.logPath === "string" && merged.logPath.trim() ? merged.logPath.trim() : base.logPath;
   const secretPath =
     typeof merged.secretPath === "string" && merged.secretPath.trim() ? merged.secretPath.trim() : base.secretPath;
-  const portOverride = asPositiveInt(merged.portOverride);
+  const portOverride = asPort(merged.portOverride);
   const refreshIntervalMs = Math.max(MIN_REFRESH_MS, asPositiveInt(merged.refreshIntervalMs) ?? base.refreshIntervalMs);
-  const servePort = asPositiveInt(merged.servePort) ?? base.servePort;
-  const theme = merged.theme === "dark" || merged.theme === "light" ? merged.theme : "system";
+  const servePort = asPort(merged.servePort) ?? base.servePort;
+  const theme = merged.theme === "dark" || merged.theme === "light" || merged.theme === "system" ? merged.theme : "light";
   const openBrowser = merged.openBrowser !== false;
 
   return {
@@ -151,15 +166,6 @@ export function loadConfig(overrides: Partial<DashboardConfig> = {}): DashboardC
     theme,
     openBrowser,
   };
-}
-
-/** 只保存非敏感配置；永远不写 secret 或 cookie。 */
-export function saveConfig(config: DashboardConfig): string {
-  const dir = configDir();
-  mkdirSync(dir, { recursive: true });
-  const path = configPath();
-  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-  return path;
 }
 
 /** 对外暴露的配置（不含任何敏感值，只保留路径用于排错）。 */

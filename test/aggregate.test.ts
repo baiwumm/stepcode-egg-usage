@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseCampaigns, parseGrants, parsePlanUsage, ShapeError } from "../src/stepcode/shape.ts";
+import "../public/format.js";
+import "../public/app.js";
 import {
+  assignLogicalKeys,
   buildBurn,
   buildGrantBatches,
   buildGrantRows,
@@ -32,10 +35,10 @@ test("plan/usage fixture 解析出套餐、加油包、窗口与每日用量", (
   assert.equal(dashboard.usage.days[0]?.date, "2026-12-03");
 });
 
-test("expired / unavailable 状态不带 dashboard 也不抛错", () => {
+test("expired / unavailable 状态不带 dashboard 也不抛错，ready 缺 dashboard 视为畸形", () => {
   assert.deepEqual(parsePlanUsage({ status: "expired" }), { status: "expired" });
   assert.deepEqual(parsePlanUsage({ status: "unavailable" }), { status: "unavailable" });
-  assert.deepEqual(parsePlanUsage({ status: "ready" }), { status: "ready" });
+  assert.throws(() => parsePlanUsage({ status: "ready" }), ShapeError);
   assert.throws(() => parsePlanUsage(null), ShapeError);
 });
 
@@ -391,4 +394,231 @@ test("时钟偏差：正数表示本机快", () => {
   assert.equal(clockSkewMs(1000, 1000), 0);
   assert.equal(clockSkewMs(undefined, 1000), undefined);
   assert.equal(clockSkewMs(1000, 310_000), 309_000);
+});
+
+test("响应严格校验：grants/activities 缺失、null、非 1 业务码、坏条目都抛错，只有显式空数组才算 0 笔", () => {
+  assert.throws(() => parseGrants({}), ShapeError);
+  assert.throws(() => parseGrants({ status: 1, grants: null }), ShapeError);
+  assert.throws(() => parseGrants({ status: 0, desc: "fail", grants: [] }), ShapeError);
+  assert.throws(() => parseGrants({ status: 1, grants: [null] }), ShapeError);
+  assert.throws(() => parseGrants({ status: 1, grants: [{ creditTotal: "10" }] }), ShapeError);
+
+  assert.throws(() => parseCampaigns({}), ShapeError);
+  assert.throws(() => parseCampaigns({ status: 0, activities: [] }), ShapeError);
+  assert.throws(() => parseCampaigns({ status: 1, activities: [{ state: 1 }] }), ShapeError);
+
+  // 明确的空数组是合法的“确实 0 笔”
+  const emptyGrants = parseGrants({ status: 1, grants: [], total: { creditTotal: "0", creditUsed: "0", creditResidual: "0" } });
+  const totals = campaignTotals(emptyGrants);
+  assert.ok(totals);
+  assert.equal(totals?.grantedTotal, 0);
+  assert.equal(totals?.grantCount, 0);
+  assert.equal(totals?.activeCount, 0);
+  // 从未拿到有效响应才是 undefined（UI 显示 —）
+  assert.equal(campaignTotals(undefined), undefined);
+
+  const emptyCampaigns = parseCampaigns({ status: 1, activities: [] });
+  assert.equal(emptyCampaigns.activities.length, 0);
+});
+
+test("activeCount（未过期）与 usableCount（当前可用）分开统计，不混作「仍在有效期」", () => {
+  const now = 1_800_000_000_000;
+  const parsed = parseGrants({
+    status: 1,
+    grants: [
+      { seriesCode: "a", creditTotal: "100", creditUsed: "0", creditResidual: "100", expireAt: (now + 86_400_000) / 1000, usableNow: true },
+      { seriesCode: "b", creditTotal: "200", creditUsed: "0", creditResidual: "200", expireAt: (now + 86_400_000) / 1000, usableNow: false },
+      { seriesCode: "c", creditTotal: "300", creditUsed: "100", creditResidual: "200", expireAt: (now - 86_400_000) / 1000, usableNow: false },
+    ],
+  });
+  const totals = campaignTotals(parsed, now)!;
+  assert.equal(totals.grantCount, 3);
+  assert.equal(totals.activeCount, 2);
+  assert.equal(totals.usableCount, 1);
+  assert.equal(totals.usableResidual, 100);
+  assert.equal(totals.residual, 300);
+  assert.equal(totals.expiredResidual, 200);
+});
+
+test("assignLogicalKeys：面额增长复用原逻辑键，同批并发多槽位不串键，缩减时按面额就近匹配", () => {
+  const first = [{ seriesCode: "s", expireAtMs: 1000, creditTotal: 300 }];
+  const k1 = assignLogicalKeys(first, new Map());
+  assert.deepEqual(k1, ["s|1000"]);
+
+  const k2 = assignLogicalKeys([{ seriesCode: "s", expireAtMs: 1000, creditTotal: 900 }], new Map([["s|1000", { creditTotal: 300 }]]));
+  assert.deepEqual(k2, ["s|1000"]);
+
+  const existingTwo = new Map([
+    ["s|1000", { creditTotal: 300 }],
+    ["s|1000#2", { creditTotal: 900 }],
+  ]);
+  const k3 = assignLogicalKeys(
+    [
+      { seriesCode: "s", expireAtMs: 1000, creditTotal: 890 },
+      { seriesCode: "s", expireAtMs: 1000, creditTotal: 310 },
+    ],
+    existingTwo,
+  );
+  assert.deepEqual([...k3].sort(), ["s|1000", "s|1000#2"]);
+  assert.equal(k3[0], "s|1000#2");
+  assert.equal(k3[1], "s|1000");
+});
+
+/* ---------- 前端纯展示映射与格式化测试（零 DOM 依赖，直接覆盖 public/ 内代码） ---------- */
+
+const Fmt = (globalThis as unknown as Record<string, Record<string, (...args: never[]) => unknown>>).Fmt as never as {
+  pct: (v: number | undefined) => string;
+  compact: (v: number) => string;
+  credits: (v: number) => string;
+  axisTime: (ms: number, span: number) => string;
+};
+const View = (globalThis as unknown as Record<string, Record<string, (...args: never[]) => unknown>>).SCUView as never as {
+  buildCampaignCards: (data: Record<string, unknown>, now?: number) => Array<Record<string, unknown> & { label: string; value: string; line1: string; line2: string }>;
+  roundModel: (activity: Record<string, unknown>) => { chipText: string; codeText: string; linkUrl?: string; extraText: string };
+  batchWasteInfo: (batch: Record<string, unknown>) => { text: string; cls: string };
+  batchRow: (batch: Record<string, unknown>) => string;
+  grantRow: (grant: Record<string, unknown>) => string;
+  downsamplePoints: <T>(points: T[], max: number) => T[];
+};
+
+test("格式化精度：0 显示 0%、非零小比例显示 <0.1%，万元进位不产生 10000 万", () => {
+  assert.equal(Fmt.pct(0), "0%");
+  assert.equal(Fmt.pct(0.003215), "<0.1%");
+  assert.equal(Fmt.pct(5.25), "5.3%");
+  assert.equal(Fmt.pct(12.3), "12%");
+  assert.equal(Fmt.compact(99_999_999), "1 亿");
+  assert.equal(Fmt.compact(100_000_000), "1 亿");
+  assert.equal(Fmt.credits(1_199_961_420), "1,199,961,420");
+
+  const start = new Date(2026, 11, 25, 8, 0, 0).getTime();
+  const span = 8.83 * 3_600_000;
+  const labels = [0, 1, 2, 3, 4].map((i) => Fmt.axisTime(start + (span * i) / 4, span));
+  assert.equal(new Set(labels).size, 5, `同一天 5 个刻度不应重复：${labels.join(",")}`);
+  assert.match(labels[0]!, /^\d{2}:\d{2}$/u);
+});
+
+test("概览卡口径：过期未用映射 expiredResidual，截图中的 12 亿场景自洽且不显示 217722 天", () => {
+  const now = new Date("2026-12-25T16:55:00+08:00").getTime();
+  const expireAtMs = new Date("2027-01-10T23:59:59+08:00").getTime();
+  const state = {
+    pools: [
+      {
+        key: "campaign",
+        remaining: 1_199_961_420,
+        usableResidual: 1_199_961_420,
+        grantedTotal: 1_200_000_000,
+        grantedUsed: 38_580,
+        expiredResidual: 0,
+        grantCount: 1,
+        activeCount: 1,
+        usableCount: 1,
+      },
+    ],
+    grants: [{ creditResidual: 1_199_961_420, expireAtMs, expired: false }],
+    grantsMeta: { remaining: 1_199_961_420, total: 1_200_000_000, expiredResidual: 0 },
+    campaignDaysLeft: 217_722.39,
+    campaignDaysBasis: "campaign",
+  };
+  const cards = View.buildCampaignCards(state, now);
+  assert.deepEqual(cards.map((c) => c.label), ["未过期剩余", "累计领取", "已用", "过期未用"]);
+  assert.equal(cards[0]!.value, "12 亿");
+  assert.equal(cards[1]!.line2, "精确 1,200,000,000");
+  assert.equal(cards[2]!.line1, "占累计领取 <0.1%");
+  assert.equal(cards[2]!.line2, "精确 38,580");
+  assert.equal(cards[3]!.value, "0");
+  assert.equal(cards[3]!.line1, "没有过期浪费");
+  assert.equal(cards[3]!.line2, "占累计领取 0%");
+  assert.ok(!cards[0]!.line2.includes("217"), `不应出现几十万天数：${cards[0]!.line2}`);
+  assert.equal(cards[0]!.line2, "按当前消耗，到期前用不完");
+
+  // 从未拿到 grants 数据：全部 —，绝不显示 0
+  const missing = View.buildCampaignCards({ pools: [], grants: [], grantsMeta: {} }, now);
+  assert.ok(missing.every((c) => c.value === "—"));
+
+  // 初始化中：显示同步文案而非 0
+  const initCards = View.buildCampaignCards({ initializing: true, pools: [], grants: [] }, now);
+  assert.ok(initCards.every((c) => c.value === "—" && c.line1.includes("同步")));
+
+  // 显式空 grants 数组（接口确认 0 笔）：显示真实 0
+  const emptyPool = View.buildCampaignCards(
+    { pools: [{ key: "campaign", remaining: 0, grantedTotal: 0, grantedUsed: 0, expiredResidual: 0, grantCount: 0, activeCount: 0 }], grants: [] },
+    now,
+  );
+  assert.ok(emptyPool.every((c) => c.value === "0"));
+});
+
+test("活动轮次状态映射不猜语义：可领取/未知码/认证码原样区分，链接只放行 http(s)", () => {
+  const available = View.roundModel({ seriesCode: "s1", state: 1, verifyUrl: "https://example.com/claim", waitReason: 2, waitReasonLabel: "本批尚未开抢" });
+  assert.equal(available.chipText, "可领取");
+  assert.notEqual(available.chipText, "未领取");
+  assert.equal(available.codeText, "state 1");
+  assert.equal(available.linkUrl, "https://example.com/claim");
+  assert.match(available.extraText, /waitReason=2 \(本批尚未开抢\)/u);
+
+  const unknown = View.roundModel({ seriesCode: "2026-1219", state: 6, ineligibleReason: 0 });
+  assert.equal(unknown.chipText, "无对应发放");
+  assert.equal(unknown.codeText, "state 6");
+  assert.equal(unknown.linkUrl, undefined);
+
+  assert.equal(View.roundModel({ state: 2 }).chipText, "本批已领完");
+  assert.equal(View.roundModel({ state: 3 }).chipText, "已领取");
+  assert.equal(View.roundModel({ state: 4 }).chipText, "待实名认证");
+  assert.equal(View.roundModel({ state: 9, stateLabel: "操作者自定义" }).chipText, "操作者自定义");
+
+  const evil = View.roundModel({ state: 1, verifyUrl: "javascript:alert(1)" });
+  assert.equal(evil.linkUrl, undefined);
+  const evilHtml = View.roundModel({ state: 1, verifyUrl: "data:text/html,x" });
+  assert.equal(evilHtml.linkUrl, undefined);
+});
+
+test("到期批次：未到期显示 —，到期零浪费显示 0，有浪费高亮；单元格都带移动端 data-label", () => {
+  const live = { expireAtMs: 1, expired: false, grantCount: 1, grantedTotal: 100, grantedUsed: 10, remaining: 90, expiredResidual: 0, usableResidual: 90, seriesCodes: ["s"] };
+  assert.equal(View.batchWasteInfo(live).text, "—");
+  const liveHtml = View.batchRow(live);
+  assert.equal((liveHtml.match(/data-label=/gu) || []).length, 7);
+  assert.match(liveHtml, /data-label="过期未用"[^>]*>—<\/td>/u);
+
+  const cleanExpired = { ...live, expired: true, remaining: 0, expiredResidual: 0 };
+  assert.equal(View.batchWasteInfo(cleanExpired).text, "0");
+  const dirtyExpired = { ...live, expired: true, remaining: 0, expiredResidual: 30 };
+  assert.match(View.batchWasteInfo(dirtyExpired).cls, /num-warn/u);
+  assert.equal(View.batchWasteInfo(dirtyExpired).text, "30");
+});
+
+test("明细行转义 XSS、领取时间区分启用前、状态附原始码，抽样与排序稳定", () => {
+  const html = View.grantRow({
+    name: '<img src=x onerror="alert(1)">',
+    seriesCode: "2026-x",
+    creditTotal: 100,
+    creditUsed: 20,
+    creditResidual: 80,
+    remainingPercent: 80,
+    status: 4,
+    state: "usable",
+    preExisting: false,
+    firstSeenMs: new Date(2026, 11, 25, 14, 49).getTime(),
+  });
+  assert.ok(!html.includes("<img"));
+  assert.ok(html.includes("&lt;img"));
+  assert.match(html, /状态码 4/u);
+  assert.match(html, /data-label="剩余"/u);
+
+  const preHtml = View.grantRow({
+    name: "旧额度", seriesCode: "2026-old", creditTotal: 10, creditUsed: 0, creditResidual: 10, remainingPercent: 100,
+    status: null, state: "usable", preExisting: true, firstSeenMs: 1_000,
+  });
+  assert.match(preHtml, /data-label="领取时间"[^>]*>--<\/td>/u);
+  assert.match(preHtml, /看板启用前已存在/u);
+
+  const statusLabelHtml = View.grantRow({
+    name: "x", seriesCode: "x", creditTotal: 1, creditUsed: 0, creditResidual: 1, remainingPercent: 100,
+    status: 2, statusLabel: "发放完成", state: "usable", preExisting: false, firstSeenMs: 1_000,
+  });
+  assert.match(statusLabelHtml, /发放完成 \(2\)/u);
+
+  const many = Array.from({ length: 1_000 }, (_, i) => i);
+  const sampled = View.downsamplePoints(many, 360);
+  assert.ok(sampled.length <= 360);
+  assert.equal(sampled[0], 0);
+  assert.equal(sampled[sampled.length - 1], 999);
 });

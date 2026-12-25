@@ -191,7 +191,11 @@ export function parsePlanUsage(raw: unknown): PlanUsageResponse {
   const dashboardRaw = asRecord(root.dashboard);
   // StepCode 1.1.1 起 plan/usage 不再带 status，只返回 dashboard；有 dashboard 就当作 ready
   const status = asString(root.status) ?? (dashboardRaw ? "ready" : "unavailable");
-  if (status !== "ready" || !dashboardRaw) return { status };
+  // status=ready 却不带 dashboard 属于畸形响应，必须抛错走失败降级，不能当成“没拉到但正常”
+  if (status === "ready" && !dashboardRaw) {
+    throw new ShapeError("/api/v1/account/plan/usage 返回 ready 但缺少有效 dashboard");
+  }
+  if (status !== "ready") return { status };
 
   const usage = asRecord(dashboardRaw.usage) ?? {};
   const planRaw = asRecord(dashboardRaw.plan);
@@ -240,27 +244,44 @@ export function parsePlanUsage(raw: unknown): PlanUsageResponse {
   };
 }
 
-function grantKey(seriesCode: string, expireAtMs: number | undefined, creditTotal: number): string {
-  return `${seriesCode}|${expireAtMs ?? 0}|${creditTotal}`;
+/** 基础逻辑键不含可变的 creditTotal；同 base 出现多笔并发槽位时由 service 的 assignLogicalKeys 分配 #2 后缀。 */
+function grantKey(seriesCode: string, expireAtMs: number | undefined): string {
+  return `${seriesCode}|${expireAtMs ?? 0}`;
+}
+
+/** 上游业务包状态：已核实的成功码是 1；显式给了非 1 数字码时不能当成空列表成功。 */
+function assertBusinessOk(root: Record<string, unknown>, label: string): void {
+  if (root.status === undefined || root.status === null) return;
+  const code = asCount(root.status);
+  if (code !== undefined && code !== 1) {
+    const desc = asString(root.desc);
+    throw new ShapeError(`${label} 业务状态异常：status=${code}${desc ? `（${desc}）` : ""}`);
+  }
 }
 
 export function parseGrants(raw: unknown): GrantsResponse {
   const root = asRecord(raw);
   if (!root) throw new ShapeError("/api/v1/credit-campaigns/grants 返回结构异常（不是对象）");
-  const list = Array.isArray(root.grants) ? root.grants : [];
+  assertBusinessOk(root, "/api/v1/credit-campaigns/grants");
+  // 区分「明确的空数组（确实 0 笔）」与「字段缺失/null（响应异常）」，后者绝不覆盖上次成功数据
+  if (!Array.isArray(root.grants)) {
+    throw new ShapeError("/api/v1/credit-campaigns/grants 缺少有效的 grants 数组");
+  }
+  const list = root.grants;
   const grants: Grant[] = [];
 
   for (const [index, entry] of list.entries()) {
     const record = asRecord(entry);
-    if (!record) continue;
-    const seriesCode = asString(record.seriesCode) ?? `unknown-${index}`;
+    if (!record) throw new ShapeError(`grants[${index}] 不是有效对象`);
+    const seriesCode = asString(record.seriesCode);
+    if (!seriesCode) throw new ShapeError(`grants[${index}].seriesCode 缺失或为空`);
     const creditTotal = parseAmount(record.creditTotal, `grants[${index}].creditTotal`);
     const creditUsed = parseOptionalAmount(record.creditUsed, `grants[${index}].creditUsed`) ?? 0;
     const creditResidual = parseOptionalAmount(record.creditResidual, `grants[${index}].creditResidual`) ?? Math.max(0, creditTotal - creditUsed);
     const expireAtMs = parseEpochMs(record.expireAt, `grants[${index}].expireAt`);
     const nextUsableAtMs = parseEpochMs(record.nextUsableAt, `grants[${index}].nextUsableAt`);
     grants.push({
-      key: grantKey(seriesCode, expireAtMs, creditTotal),
+      key: grantKey(seriesCode, expireAtMs),
       seriesCode,
       name: asString(record.name) ?? seriesCode,
       status: asCount(record.status) ?? null,
@@ -340,15 +361,21 @@ function parsePageTemplates(value: unknown): CampaignPageTemplate[] {
 export function parseCampaigns(raw: unknown): CampaignsResponse {
   const root = asRecord(raw);
   if (!root) throw new ShapeError("/api/v1/credit-campaigns 返回结构异常（不是对象）");
-  const list = Array.isArray(root.activities) ? root.activities : [];
+  assertBusinessOk(root, "/api/v1/credit-campaigns");
+  if (!Array.isArray(root.activities)) {
+    throw new ShapeError("/api/v1/credit-campaigns 缺少有效的 activities 数组");
+  }
+  const list = root.activities;
   const activities: CampaignActivity[] = [];
 
   for (const [index, entry] of list.entries()) {
     const record = asRecord(entry);
-    if (!record) continue;
+    if (!record) throw new ShapeError(`activities[${index}] 不是有效对象`);
+    const seriesCode = asString(record.seriesCode);
+    if (!seriesCode) throw new ShapeError(`activities[${index}].seriesCode 缺失或为空`);
     const verifyUrl = asString(record.verifyUrl);
     activities.push({
-      seriesCode: asString(record.seriesCode) ?? `unknown-${index}`,
+      seriesCode,
       activityType: asCount(record.activityType) ?? null,
       state: asCount(record.state) ?? null,
       waitReason: asCount(record.waitReason) ?? null,

@@ -15,15 +15,19 @@
 
   --text: #2b2420;
   --text-dim: #6a5f53;
-  --text-mute: #948773;
+  /* 浅色辅助文字对比度修正：在 paper/panel/panel-2 上分别为 4.62 / 5.24 / 4.99（AA 达标） */
+  --text-mute: #766958;
 
   --accent: #3d6ea8;
   --accent-soft: rgba(61, 110, 168, 0.14);
   --violet: #7a5ea8;
   --cyan: #3f7f88;
   --amber: #b1792a;
+  --amber-ink: #875715;
   --green: #4a7f52;
+  --green-ink: #3a6a42;
   --red: #bf4e3d;
+  --danger-ink: #a63d2f;
 
   --btn-face: #ffe9b8;
   --ink-shadow: rgba(43, 36, 32, 0.12);
@@ -34,7 +38,7 @@
   --radius-sm: 10px 8px 12px 7px / 8px 11px 7px 12px;
 
   --font-hand: "Kevin Sans", "KaiTi", "Kaiti SC", "STKaiti", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-num: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  --font-num: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, "KaiTi", "Kaiti SC", monospace;
   --font-sans: var(--font-hand);
   --font-mono: var(--font-num);
 
@@ -63,8 +67,11 @@
   --violet: #b49ae0;
   --cyan: #7fc4cc;
   --amber: #e0b264;
+  --amber-ink: #e0b264;
   --green: #93c99d;
+  --green-ink: #93c99d;
   --red: #e58a7b;
+  --danger-ink: #e58a7b;
 
   --btn-face: #3a3126;
   --ink-shadow: rgba(0, 0, 0, 0.45);
@@ -112,10 +119,10 @@ body {
   position: relative;
   max-width: 1340px;
   margin: 0 auto;
-  padding: 26px 26px 72px;
+  padding: 24px 26px 64px;
 }
 
-/* ---------- 顶部栏 ---------- */
+/* ---------- 顶部栏：不透明纸底吸顶，防止下方文字穿透 ---------- */
 
 .topbar {
   position: sticky;
@@ -123,10 +130,10 @@ body {
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px 0 16px;
-  margin-bottom: 10px;
-  background: linear-gradient(to bottom, var(--paper) 62%, transparent);
+  gap: 12px;
+  padding: 12px 0 14px;
+  margin-bottom: 8px;
+  background: var(--paper);
 }
 
 .topbar::after {
@@ -149,15 +156,15 @@ body {
 
 .brand__mark {
   position: relative;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   flex: none;
   display: grid;
   place-items: center;
   background: var(--panel-2);
   border-radius: 12px 9px 13px 8px / 9px 12px 8px 13px;
-  box-shadow: 3px 3px 0 var(--ink-shadow);
-  transform: rotate(-2.5deg);
+  box-shadow: 2px 3px 0 var(--ink-shadow);
+  transform: rotate(-2deg);
 }
 
 .brand__mark::before {
@@ -177,7 +184,6 @@ body {
 }
 
 .brand__title {
-  /* 页面唯一的 h1，去掉浏览器默认上下外边距 */
   margin: 0;
   font-size: 19px;
   font-weight: 700;
@@ -202,8 +208,8 @@ body {
   align-items: center;
   gap: 8px;
   height: 34px;
-  padding: 0 14px;
-  font-size: 13px;
+  padding: 0 12px;
+  font-size: 12.5px;
   color: var(--text-dim);
   white-space: nowrap;
   background: var(--panel);
@@ -232,7 +238,7 @@ body {
 
 .conn--ok .conn__dot {
   background: var(--green);
-  animation: pulse 2.8s ease-in-out infinite;
+  animation: pulse 3.2s ease-in-out infinite;
 }
 
 .conn--warn .conn__dot {
@@ -249,7 +255,7 @@ body {
     opacity: 1;
   }
   50% {
-    opacity: 0.4;
+    opacity: 0.45;
   }
 }
 
@@ -264,6 +270,7 @@ body {
   font-size: 12px;
   color: var(--text-mute);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* ---------- 按钮 ---------- */
@@ -312,7 +319,7 @@ body {
 }
 
 .btn:disabled {
-  opacity: 0.6;
+  opacity: 0.65;
   cursor: progress;
 }
 
@@ -323,9 +330,9 @@ body {
 .btn--icon {
   width: 38px;
   padding: 0;
+  box-shadow: 2px 2px 0 var(--ink-shadow);
 }
 
-/* 顶部 GitHub 链接按钮：<a> 复用 .btn，去掉链接默认的下划线与颜色 */
 a.btn {
   text-decoration: none;
   color: var(--text);
@@ -334,6 +341,18 @@ a.btn {
 .btn svg {
   width: 16px;
   height: 16px;
+}
+
+.icon-sun {
+  display: none;
+}
+
+:root[data-theme="dark"] .icon-moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .icon-sun {
+  display: inline;
 }
 
 .btn.is-loading svg {
@@ -351,7 +370,7 @@ a.btn {
   outline-offset: 3px;
 }
 
-/* ---------- 通用卡片：纸 + 墨线 + 硬投影 ---------- */
+/* ---------- 通用卡片 ---------- */
 
 .card {
   position: relative;
@@ -371,20 +390,32 @@ a.btn {
 }
 
 .section {
-  margin-top: 26px;
+  margin-top: 22px;
 }
 
 .section__head {
   display: flex;
   align-items: baseline;
-  /* 窄屏时提示换行到下一行，不把标题挤成一列一个字 */
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px 14px;
   margin: 0 2px 12px;
+}
+
+.section__head--table {
+  justify-content: space-between;
+}
+
+.section__title-group {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
 }
 
 .section__title {
   flex: none;
+  margin: 0;
   font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -400,7 +431,7 @@ a.btn {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- 骨架：铅笔排线 ---------- */
+/* ---------- 骨架 ---------- */
 
 .skeleton {
   border-radius: var(--radius-sm);
@@ -426,13 +457,8 @@ a.btn {
   }
 }
 
-.skeleton--hero {
-  height: 132px;
-}
-
-.skeleton--row {
-  height: 44px;
-  margin-bottom: 8px;
+.skeleton--stat {
+  min-height: 108px;
 }
 
 @media (prefers-reduced-motion: reduce) {
